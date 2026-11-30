@@ -15,6 +15,8 @@ import {
   SuspectId,
   TutorialState,
 } from './types/game';
+import { onAuthStateChanged } from 'firebase/auth';
+import { auth } from './firebase';
 import {
   createDefaultTutorialState,
   getPlayerStorageKey,
@@ -29,6 +31,13 @@ import {
   saveInvestigatorProfile,
   savePlayerMeta,
 } from './utils/persistence';
+import {
+  loadAllCloudCaseStates,
+  loadCloudPlayerMeta,
+  saveCloudCaseState,
+  saveCloudPlayerMeta,
+  saveCloudUserProfile,
+} from './utils/cloudPersistence';
 import { MusicMood, soundEngine } from './audio/soundEngine';
 import { OpeningScreen } from './components/OpeningScreen';
 import { AuthScreen } from './components/AuthScreen';
@@ -138,6 +147,16 @@ export default function App() {
       | { kind: 'forged'; item: ForgedEvidence };
   } | null>(null);
 
+  const syncCloudCase = (profile: InvestigatorProfile | null, state: GameState) => {
+    if (profile?.mode !== 'firebase' || !profile.uid) return;
+    void saveCloudCaseState(profile.uid, state).catch(() => {});
+  };
+
+  const syncCloudMeta = (profile: InvestigatorProfile | null, nextMeta: PlayerMetaState) => {
+    if (profile?.mode !== 'firebase' || !profile.uid) return;
+    void saveCloudPlayerMeta(profile.uid, nextMeta).catch(() => {});
+  };
+
   // Reload per-player meta & case state when investigator profile switches
   const switchPlayerStorage = (nextProfile: InvestigatorProfile | null) => {
     const nextKey = getPlayerStorageKey(nextProfile);
@@ -151,11 +170,76 @@ export default function App() {
     setInspectedAnyEvidence(false);
   };
 
+  const hydrateFirebaseAccount = async (profile: InvestigatorProfile) => {
+    if (profile.mode !== 'firebase' || !profile.uid) return;
+    const uid = profile.uid;
+    const fbKey = getPlayerStorageKey(profile);
+    try {
+      await saveCloudUserProfile(profile);
+      const [cloudMeta, cloudCases] = await Promise.all([
+        loadCloudPlayerMeta(uid),
+        loadAllCloudCaseStates(uid),
+      ]);
+
+      Object.values(cloudCases).forEach((cs) => {
+        saveCaseState(fbKey, cs);
+      });
+
+      const resolvedMeta = cloudMeta
+        ? savePlayerMeta({ ...cloudMeta, playerKey: fbKey })
+        : loadPlayerMeta(fbKey);
+
+      if (!cloudMeta) {
+        void saveCloudPlayerMeta(uid, resolvedMeta).catch(() => {});
+      }
+
+      const targetCaseId = resolvedMeta.activeCaseId || 'case_001';
+      const cloudActiveCase = cloudCases[targetCaseId] || loadCaseState(fbKey, targetCaseId);
+      const engine = PLAYABLE_CASES[targetCaseId] || PLAYABLE_CASES.case_001;
+
+      setMeta(resolvedMeta);
+      setSavedExists(Boolean(cloudActiveCase));
+      setGameState((prev) =>
+        cloudActiveCase
+          ? { ...cloudActiveCase, hasStarted: prev.hasStarted }
+          : { ...engine.createInitialState(), hasStarted: prev.hasStarted }
+      );
+    } catch {
+      // Fallback gracefully to local storage cache if cloud read is restricted
+    }
+  };
+
+  // Keep Firebase Auth state synchronized across reloads
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
+      if (!firebaseUser) return;
+      const fbProfile: InvestigatorProfile = {
+        uid: firebaseUser.uid,
+        name:
+          firebaseUser.displayName ||
+          firebaseUser.email?.split('@')[0] ||
+          'Investigator',
+        email: firebaseUser.email || '',
+        mode: 'firebase',
+        signedInAt: new Date().toISOString(),
+      };
+      setInvestigator(fbProfile);
+      saveInvestigatorProfile(fbProfile);
+      void hydrateFirebaseAccount(fbProfile);
+    });
+    return () => unsubscribe();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const activeTutorial: TutorialState =
     meta.tutorialByCase[activeCaseId] || createDefaultTutorialState();
 
   const updateMeta = (updater: (prev: PlayerMetaState) => PlayerMetaState) => {
-    setMeta((prev) => savePlayerMeta(updater(prev)));
+    setMeta((prev) => {
+      const saved = savePlayerMeta(updater(prev));
+      syncCloudMeta(investigator, saved);
+      return saved;
+    });
   };
 
   const updateTutorial = (updater: (prev: TutorialState) => TutorialState) => {
@@ -220,6 +304,7 @@ export default function App() {
       const next = updater(prev);
       const saved = saveCaseState(playerKey, next);
       setSavedExists(true);
+      syncCloudCase(investigator, saved);
       return saved;
     });
   };
@@ -269,6 +354,7 @@ export default function App() {
     setGameState(saved);
     setSavedExists(true);
     setInspectedAnyEvidence(false);
+    syncCloudCase(investigator, saved);
     updateMeta((prev) => ({
       ...prev,
       activeCaseId: caseId,
@@ -300,8 +386,10 @@ export default function App() {
       setSavedExists(true);
     } else {
       const started = { ...engine.createInitialState(), hasStarted: true };
-      setGameState(saveCaseState(playerKey, started));
+      const saved = saveCaseState(playerKey, started);
+      setGameState(saved);
       setSavedExists(true);
+      syncCloudCase(investigator, saved);
     }
     soundEngine.startAfterGesture();
     setAudioSettings((prev) => ({ ...prev, isPlaying: true }));
@@ -720,6 +808,7 @@ export default function App() {
 
     const nextMeta = recordCompletedCase(meta, activeCaseId, outcome);
     setMeta(nextMeta);
+    syncCloudMeta(investigator, nextMeta);
 
     const outcomeAchievements: string[] = [];
     if (outcome.ending === 'perfect_investigation') {
@@ -744,14 +833,14 @@ export default function App() {
           setAchievementToast(firstDef.title);
           window.setTimeout(() => setAchievementToast(null), 4200);
         }
-        setMeta(
-          savePlayerMeta({
-            ...nextMeta,
-            unlockedAchievementIds: Array.from(
-              new Set([...nextMeta.unlockedAchievementIds, ...fresh])
-            ),
-          })
-        );
+        const savedAchMeta = savePlayerMeta({
+          ...nextMeta,
+          unlockedAchievementIds: Array.from(
+            new Set([...nextMeta.unlockedAchievementIds, ...fresh])
+          ),
+        });
+        setMeta(savedAchMeta);
+        syncCloudMeta(investigator, savedAchMeta);
       }
     }
 
@@ -794,6 +883,13 @@ export default function App() {
           setInvestigator(profile);
           saveInvestigatorProfile(profile);
           switchPlayerStorage(profile);
+          setShowAuthScreen(false);
+        }}
+        onSignInFirebase={(profile) => {
+          setInvestigator(profile);
+          saveInvestigatorProfile(profile);
+          switchPlayerStorage(profile);
+          void hydrateFirebaseAccount(profile);
           setShowAuthScreen(false);
         }}
         onSignOut={() => {

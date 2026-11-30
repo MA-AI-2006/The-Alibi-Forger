@@ -13,6 +13,7 @@ const AUDIO_SETTINGS_KEY = 'alibi_forger_audio_settings_v1';
 const INVESTIGATOR_KEY = 'alibi_forger_investigator_v1';
 
 export function getPlayerStorageKey(profile: InvestigatorProfile | null): string {
+  if (profile?.uid) return `fb_${profile.uid}`;
   if (!profile?.email) return 'guest';
   return profile.email.toLowerCase().replace(/[^a-z0-9_-]/g, '_');
 }

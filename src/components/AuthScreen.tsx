@@ -1,19 +1,80 @@
 import React, { useState } from 'react';
 import { motion } from 'motion/react';
-import { ArrowLeft, KeyRound, Mail, ShieldAlert, UserCheck } from 'lucide-react';
+import {
+  ArrowLeft,
+  CheckCircle2,
+  KeyRound,
+  Loader2,
+  Mail,
+  ShieldAlert,
+  UserCheck,
+} from 'lucide-react';
+import {
+  createUserWithEmailAndPassword,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut,
+  updateProfile,
+  User,
+} from 'firebase/auth';
+import { auth, googleProvider } from '../firebase';
 import { HERO_DESK_IMAGE } from '../data/mysteryData';
 import { InvestigatorProfile } from '../types/game';
 
 interface AuthScreenProps {
   currentProfile: InvestigatorProfile | null;
   onSignInDemo: (profile: InvestigatorProfile) => void;
+  onSignInFirebase?: (profile: InvestigatorProfile) => void;
   onSignOut: () => void;
   onBack: () => void;
+}
+
+function buildFirebaseProfile(user: User, fallbackName?: string): InvestigatorProfile {
+  return {
+    uid: user.uid,
+    name: user.displayName || fallbackName || user.email?.split('@')[0] || 'Investigator',
+    email: user.email || '',
+    mode: 'firebase',
+    signedInAt: new Date().toISOString(),
+  };
+}
+
+function formatFirebaseAuthError(err: unknown): string {
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code || '')
+      : '';
+
+  if (code === 'auth/unauthorized-domain') {
+    const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+    return `Domain "${host}" is not authorized in Firebase Auth yet. Add it under Firebase Console → Authentication → Settings → Authorized domains.`;
+  }
+  if (code === 'auth/operation-not-allowed') {
+    return 'This sign-in provider is not enabled yet in Firebase Console → Authentication → Sign-in method.';
+  }
+  if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
+    return 'Incorrect email or password for this investigator account.';
+  }
+  if (code === 'auth/email-already-in-use') {
+    return 'An account with this email already exists. Switch to Sign In instead.';
+  }
+  if (code === 'auth/weak-password') {
+    return 'Password must be at least 6 characters long.';
+  }
+  if (code === 'auth/popup-closed-by-user') {
+    return 'Sign-in window was closed before completing authentication.';
+  }
+  if (code === 'auth/popup-blocked') {
+    return 'Pop-up was blocked by the browser. Allow pop-ups for this site and try again.';
+  }
+  return err instanceof Error ? err.message : 'Unable to authenticate with Firebase right now.';
 }
 
 export const AuthScreen: React.FC<AuthScreenProps> = ({
   currentProfile,
   onSignInDemo,
+  onSignInFirebase,
   onSignOut,
   onBack,
 }) => {
@@ -21,31 +82,96 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [name, setName] = useState(currentProfile?.name || 'Inspector Julian Vance');
   const [email, setEmail] = useState(currentProfile?.email || '');
   const [password, setPassword] = useState('');
-  const [feedback, setFeedback] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState<{ kind: 'error' | 'success'; text: string } | null>(
+    null
+  );
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (mode === 'forgot') {
-      if (!email.trim()) {
-        setFeedback('Enter your email address to check recovery options.');
+    setFeedback(null);
+
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail) {
+      setFeedback({ kind: 'error', text: 'Enter your email address to continue.' });
+      return;
+    }
+
+    setBusy(true);
+    try {
+      if (mode === 'forgot') {
+        await sendPasswordResetEmail(auth, trimmedEmail);
+        setFeedback({
+          kind: 'success',
+          text: `Password reset email sent to ${trimmedEmail}. Check your inbox to reset credentials.`,
+        });
         return;
       }
-      setFeedback(
-        'Cloud password reset requires Firebase Authentication configuration. You may continue immediately using Local Investigator Mode below.'
-      );
-      return;
-    }
 
-    if (!email.trim() || !password.trim()) {
-      setFeedback(
-        'Cloud email/password sign-in requires Firebase credentials. To avoid simulating fake remote authentication, enter Local Demo Mode below or fill an investigator alias.'
-      );
-      return;
-    }
+      if (!password.trim()) {
+        setFeedback({ kind: 'error', text: 'Enter your password to continue.' });
+        return;
+      }
 
-    setFeedback(
-      'Firebase credentials are not attached in this environment. Use Local Demo Mode below so your investigator profile and local saves persist cleanly.'
-    );
+      if (mode === 'register') {
+        const cleanName = name.trim() || trimmedEmail.split('@')[0] || 'Investigator';
+        const cred = await createUserWithEmailAndPassword(auth, trimmedEmail, password);
+        if (cleanName) {
+          await updateProfile(cred.user, { displayName: cleanName });
+        }
+        const profile = buildFirebaseProfile(cred.user, cleanName);
+        onSignInFirebase?.(profile);
+        setFeedback({
+          kind: 'success',
+          text: `Registered and connected to Firebase Cloud (${profile.email}).`,
+        });
+      } else {
+        const cred = await signInWithEmailAndPassword(auth, trimmedEmail, password);
+        const profile = buildFirebaseProfile(cred.user);
+        onSignInFirebase?.(profile);
+        setFeedback({
+          kind: 'success',
+          text: `Signed in to Firebase Cloud (${profile.email}).`,
+        });
+      }
+    } catch (err) {
+      setFeedback({ kind: 'error', text: formatFirebaseAuthError(err) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleGoogleSignIn = async () => {
+    setFeedback(null);
+    setBusy(true);
+    try {
+      const cred = await signInWithPopup(auth, googleProvider);
+      const profile = buildFirebaseProfile(cred.user);
+      onSignInFirebase?.(profile);
+      setFeedback({
+        kind: 'success',
+        text: `Connected with Google via Firebase (${profile.email}).`,
+      });
+    } catch (err) {
+      setFeedback({ kind: 'error', text: formatFirebaseAuthError(err) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSignOutClick = async () => {
+    setBusy(true);
+    setFeedback(null);
+    try {
+      if (currentProfile?.mode === 'firebase') {
+        await signOut(auth);
+      }
+      onSignOut();
+    } catch (err) {
+      setFeedback({ kind: 'error', text: formatFirebaseAuthError(err) });
+    } finally {
+      setBusy(false);
+    }
   };
 
   const enterLocalDemo = () => {
@@ -89,7 +215,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
         <div className="relative z-10 max-w-md">
           <p className="text-xs tracking-[0.24em] uppercase text-[#B49A6A] mb-3">
-            Bureau Archive Access
+            Bureau Archive Access · Cloud Sync
           </p>
           <h1 className="font-serif text-4xl md:text-5xl font-semibold text-[#FAF6ED]">
             The Alibi Forger
@@ -111,7 +237,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           <div className="flex items-center justify-between border-b border-[#302622]/10 pb-4">
             <div>
               <p className="text-xs font-mono text-[#713B46] uppercase tracking-wider">
-                Investigator Credentials
+                Investigator Credentials · my-projects-60959
               </p>
               <h2 className="mt-1 font-serif text-2xl font-semibold text-[#302622]">
                 {mode === 'signin'
@@ -129,15 +255,20 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 <span className="font-semibold text-[#302622]">
                   Active: {currentProfile.name}
                 </span>
-                <span className="font-mono text-[#713B46]">Local Demo Mode</span>
+                <span className="font-mono text-[#713B46]">
+                  {currentProfile.mode === 'firebase' ? 'Firebase Cloud Sync' : 'Local Demo Mode'}
+                </span>
               </div>
               <p className="mt-1 text-[#45413D]">{currentProfile.email}</p>
               <button
                 type="button"
-                onClick={onSignOut}
-                className="mt-2 text-[#713B46] underline hover:text-[#302622] cursor-pointer"
+                disabled={busy}
+                onClick={handleSignOutClick}
+                className="mt-2 text-[#713B46] underline hover:text-[#302622] cursor-pointer disabled:opacity-50"
               >
-                Sign out of local profile
+                {currentProfile.mode === 'firebase'
+                  ? 'Sign out of Firebase account'
+                  : 'Sign out of local profile'}
               </button>
             </div>
           )}
@@ -240,32 +371,43 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
             <button
               type="submit"
-              className="w-full py-2.5 px-4 bg-[#302622] hover:bg-[#45413D] text-[#FAF6ED] text-sm font-medium transition-colors cursor-pointer"
+              disabled={busy}
+              className="w-full py-2.5 px-4 bg-[#302622] hover:bg-[#45413D] text-[#FAF6ED] text-sm font-medium transition-colors inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
             >
-              {mode === 'signin'
-                ? 'Sign In with Cloud Account'
-                : mode === 'register'
-                  ? 'Create Cloud Account'
-                  : 'Send Recovery Link'}
+              {busy && <Loader2 className="w-4 h-4 animate-spin" />}
+              <span>
+                {mode === 'signin'
+                  ? 'Sign In with Cloud Account'
+                  : mode === 'register'
+                    ? 'Create Cloud Account'
+                    : 'Send Recovery Link'}
+              </span>
             </button>
           </form>
 
           <button
             type="button"
-            onClick={() =>
-              setFeedback(
-                'Google OAuth requires Firebase Authentication to be provisioned for this project. Use Local Demo Mode below for full offline & browser persistence.'
-              )
-            }
-            className="mt-3 w-full py-2.5 px-4 bg-[#FAF6ED] hover:bg-[#F3EBDD] border border-[#302622]/20 text-[#302622] text-sm font-medium transition-colors cursor-pointer"
+            disabled={busy}
+            onClick={handleGoogleSignIn}
+            className="mt-3 w-full py-2.5 px-4 bg-[#FAF6ED] hover:bg-[#F3EBDD] border border-[#302622]/20 text-[#302622] text-sm font-medium transition-colors inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
           >
-            Continue with Google
+            <span>Continue with Google</span>
           </button>
 
           {feedback && (
-            <div className="mt-4 p-3 bg-[#C99D9B]/20 border border-[#713B46]/30 text-xs text-[#302622] flex items-start gap-2.5">
-              <ShieldAlert className="w-4 h-4 text-[#713B46] shrink-0 mt-0.5" />
-              <p className="leading-relaxed">{feedback}</p>
+            <div
+              className={`mt-4 p-3 border text-xs text-[#302622] flex items-start gap-2.5 ${
+                feedback.kind === 'success'
+                  ? 'bg-[#ECEFE4] border-[#A6AC91]'
+                  : 'bg-[#C99D9B]/20 border-[#713B46]/30'
+              }`}
+            >
+              {feedback.kind === 'success' ? (
+                <CheckCircle2 className="w-4 h-4 text-[#4A6B4E] shrink-0 mt-0.5" />
+              ) : (
+                <ShieldAlert className="w-4 h-4 text-[#713B46] shrink-0 mt-0.5" />
+              )}
+              <p className="leading-relaxed">{feedback.text}</p>
             </div>
           )}
 
@@ -275,7 +417,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               Local Demo Mode Available
             </p>
             <p className="mt-1 text-xs text-[#45413D] leading-relaxed">
-              Play immediately with full browser persistence (all transcripts, forged evidence, and
+              Play immediately with browser persistence (all transcripts, forged evidence, and
               journal notes saved locally).
             </p>
             <div className="mt-3">
@@ -303,3 +445,4 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     </div>
   );
 };
+

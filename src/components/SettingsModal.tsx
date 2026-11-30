@@ -161,7 +161,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               Investigator Profile
             </p>
             <div className="flex items-center justify-between text-xs">
-              <span>{investigator ? investigator.name : 'Guest Investigator (Local)'}</span>
+              <span>
+                {investigator
+                  ? `${investigator.name} (${
+                      investigator.mode === 'firebase' ? 'Firebase Cloud' : 'Local Demo'
+                    })`
+                  : 'Guest Investigator (Local)'}
+              </span>
               <button
                 type="button"
                 onClick={() => {

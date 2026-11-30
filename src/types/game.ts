@@ -182,6 +182,7 @@ export interface AudioSettings {
 }
 
 export interface InvestigatorProfile {
+  uid?: string;
   name: string;
   email: string;
   mode: 'local_demo' | 'firebase';
