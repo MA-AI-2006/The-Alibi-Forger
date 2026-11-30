@@ -1,0 +1,6 @@
+{
+  "name": "The Alibi Forger",
+  "description": "A cinematic AI detective mystery and forensic forgery game set in the Etoile Gallery.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,138 @@
+@import "tailwindcss";
+
+@theme {
+  --font-serif: "Playfair Display", Georgia, Cambria, "Times New Roman", Times, serif;
+  --font-sans: "DM Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-parchment: #F3EBDD;
+  --color-ivory: #FAF6ED;
+  --color-dusty-rose: #C99D9B;
+  --color-burgundy: #713B46;
+  --color-espresso: #302622;
+  --color-gold: #B49A6A;
+  --color-sage: #A6AC91;
+  --color-charcoal: #45413D;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: #F3EBDD;
+    color: #302622;
+    font-family: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+    overflow-x: hidden;
+  }
+
+  h1, h2, h3, .font-editorial {
+    font-family: "Playfair Display", Georgia, serif;
+    text-wrap: balance;
+  }
+}
+
+/* Tactile paper grain overlay */
+.paper-grain {
+  background-image:
+    radial-gradient(rgba(48, 38, 34, 0.035) 1px, transparent 0),
+    radial-gradient(rgba(180, 154, 106, 0.04) 1px, transparent 0);
+  background-size: 24px 24px, 17px 17px;
+  background-position: 0 0, 8px 11px;
+}
+
+/* Aged corkboard & mahogany desk surfaces */
+.cork-surface {
+  background-color: #DFCFB8;
+  background-image:
+    radial-gradient(rgba(48, 38, 34, 0.08) 1px, transparent 0),
+    radial-gradient(rgba(113, 59, 70, 0.04) 1px, transparent 0),
+    linear-gradient(135deg, rgba(250, 246, 237, 0.45) 0%, rgba(180, 154, 106, 0.14) 100%);
+  background-size: 18px 18px, 29px 29px, 100% 100%;
+  background-position: 0 0, 7px 13px, 0 0;
+}
+
+.desk-wood-surface {
+  background-color: #2A201C;
+  background-image:
+    radial-gradient(ellipse at 25% 15%, rgba(180, 154, 106, 0.14) 0%, transparent 55%),
+    repeating-linear-gradient(
+      92deg,
+      rgba(255, 255, 255, 0.015) 0px,
+      rgba(255, 255, 255, 0.015) 2px,
+      transparent 2px,
+      transparent 14px
+    );
+}
+
+/* Subtle paper shadow for physical evidence & polaroids */
+.paper-shadow {
+  box-shadow:
+    0 2px 6px rgba(48, 38, 34, 0.10),
+    0 10px 24px -6px rgba(48, 38, 34, 0.14);
+}
+
+.polaroid-shadow {
+  box-shadow:
+    0 4px 12px rgba(48, 38, 34, 0.16),
+    0 16px 32px -12px rgba(48, 38, 34, 0.22);
+}
+
+/* Washi tape strip */
+.washi-tape {
+  background: linear-gradient(
+    90deg,
+    rgba(180, 154, 106, 0.36) 0%,
+    rgba(243, 235, 221, 0.55) 50%,
+    rgba(180, 154, 106, 0.34) 100%
+  );
+  box-shadow: 0 1px 2px rgba(48, 38, 34, 0.12);
+}
+
+/* Ruled notebook lines for Detective Journal */
+.ruled-paper {
+  background-color: #FAF6ED;
+  background-image: linear-gradient(
+    to bottom,
+    transparent 31px,
+    rgba(48, 38, 34, 0.09) 32px
+  );
+  background-size: 100% 32px;
+  line-height: 32px;
+}
+
+/* Custom sleek scrollbar */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: rgba(48, 38, 34, 0.04);
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(48, 38, 34, 0.22);
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(113, 59, 70, 0.45);
+}
+
+@keyframes dustFloat {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+    opacity: 0.22;
+  }
+  50% {
+    transform: translate3d(14px, -22px, 0);
+    opacity: 0.65;
+  }
+}
+
+.dust-mote {
+  animation: dustFloat var(--duration, 12s) ease-in-out infinite;
+  animation-delay: var(--delay, 0s);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dust-mote {
+    animation: none !important;
+  }
+}
