@@ -11,6 +11,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
+import { PLAYABLE_CASES } from '../data/caseRegistry';
 import {
   EvidenceItem,
   ForgedEvidence,
@@ -36,30 +37,7 @@ interface InterrogationViewProps {
   onNavigate: (section: NavSection) => void;
 }
 
-const SUSPECT_ORDER: SuspectId[] = ['vivienne', 'adrian', 'celeste', 'elias', 'isabelle'];
 
-const SUGGESTED_QUESTIONS: Record<SuspectId, string[]> = {
-  vivienne: [
-    'Why did you forbid calling the police over a €4.2M theft?',
-    'What did you discuss with Celeste Moreau in your private office at 20:45?',
-  ],
-  adrian: [
-    'You claim you left at 20:30—why does the supply ledger show your signature at 21:14?',
-    'How could someone unclip the frame brackets without tripping the tension alarm?',
-  ],
-  celeste: [
-    'What are you carrying inside that 110cm leather courier cylinder?',
-    'Did you wire money to any gallery staff before tonight’s exhibition?',
-  ],
-  elias: [
-    'Why does the log show your badge manually looping Cameras 04 and 07 at 21:40?',
-    'What pulled you down to the sub-basement two minutes before the blackout?',
-  ],
-  isabelle: [
-    'Why was your torn invitation found on the mezzanine terrace dated 21:50?',
-    'What did you see on the courtyard freight stairs around 21:51?',
-  ],
-};
 
 export const InterrogationView: React.FC<InterrogationViewProps> = ({
   gameState,
@@ -80,8 +58,10 @@ export const InterrogationView: React.FC<InterrogationViewProps> = ({
   >(undefined);
   const transcriptEndRef = useRef<HTMLDivElement | null>(null);
 
-  const suspect = gameState.suspects[gameState.activeSuspectId];
+  const engine = PLAYABLE_CASES[gameState.caseId] || PLAYABLE_CASES.case_001;
+  const suspect = gameState.suspects[gameState.activeSuspectId] || gameState.suspects[engine.suspectOrder[0]];
   const discoveredEvidence = gameState.evidence.filter((e) => e.discovered);
+  const starterPrompts = engine.suggestedQuestions[suspect.id] || [];
 
   useEffect(() => {
     transcriptEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -110,8 +90,9 @@ export const InterrogationView: React.FC<InterrogationViewProps> = ({
       {/* Top Suspect Switcher */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#302622]/15 pb-4">
         <div className="flex items-center gap-2 overflow-x-auto pb-1">
-          {SUSPECT_ORDER.map((id) => {
+          {engine.suspectOrder.map((id) => {
             const s = gameState.suspects[id];
+            if (!s) return null;
             const active = s.id === suspect.id;
             return (
               <button
@@ -462,7 +443,7 @@ export const InterrogationView: React.FC<InterrogationViewProps> = ({
           <div className="p-4 border-t border-[#302622]/15 bg-[#F3EBDD]/60 space-y-3">
             {/* Helpful prompt starters */}
             <div className="flex flex-wrap gap-1.5">
-              {SUGGESTED_QUESTIONS[suspect.id].map((q, i) => (
+              {starterPrompts.map((q, i) => (
                 <button
                   key={i}
                   type="button"

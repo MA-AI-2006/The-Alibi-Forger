@@ -1,5 +1,6 @@
 import React from 'react';
 import { MessageSquareQuote, ShieldAlert, User } from 'lucide-react';
+import { PLAYABLE_CASES } from '../data/caseRegistry';
 import { GameState, SuspectId } from '../types/game';
 
 interface SuspectsViewProps {
@@ -7,27 +8,29 @@ interface SuspectsViewProps {
   onInterrogate: (id: SuspectId) => void;
 }
 
-const SUSPECT_ORDER: SuspectId[] = ['vivienne', 'adrian', 'celeste', 'elias', 'isabelle'];
-
 export const SuspectsView: React.FC<SuspectsViewProps> = ({ gameState, onInterrogate }) => {
+  const engine = PLAYABLE_CASES[gameState.caseId] || PLAYABLE_CASES.case_001;
+
   return (
     <div className="space-y-7">
       <div className="border-b border-[#302622]/15 pb-5">
         <p className="text-xs font-mono uppercase tracking-[0.2em] text-[#713B46]">
-          Gallery Personnel & VIP Roster · 5 Suspects
+          {engine.summary.location} · {engine.suspectOrder.length} Suspects
         </p>
         <h1 className="mt-1 font-serif text-3xl font-semibold text-[#302622]">
           Suspect Dossiers
         </h1>
         <p className="mt-1.5 text-sm text-[#45413D] max-w-2xl">
-          Every person below had proximity to Hall B between 19:30 and 22:05. Compare their claimed
-          alibis against uncovered evidence, then press them in live interrogation.
+          Every person below held access, motive, or concealed ties to{' '}
+          <strong>{engine.summary.title}</strong>. Compare their claimed alibis against uncovered
+          evidence, then press them in live interrogation.
         </p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-7">
-        {SUSPECT_ORDER.map((id) => {
+        {engine.suspectOrder.map((id) => {
           const s = gameState.suspects[id];
+          if (!s) return null;
           const exchangeCount = s.messages.filter((m) => m.role === 'detective').length;
           return (
             <article
@@ -67,7 +70,7 @@ export const SuspectsView: React.FC<SuspectsViewProps> = ({ gameState, onInterro
                   <dl className="mt-4 space-y-2 text-xs border-t border-[#302622]/10 pt-3">
                     <div>
                       <dt className="font-mono text-[10px] uppercase tracking-wider text-[#713B46]">
-                        Connection to Artwork
+                        Connection to Case
                       </dt>
                       <dd className="text-[#302622] mt-0.5">{s.relationshipToArtwork}</dd>
                     </div>

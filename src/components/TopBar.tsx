@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
 import {
   Check,
+  FolderKanban,
   Gavel,
+  HelpCircle,
   Pause,
   Play,
   Settings,
@@ -11,32 +13,40 @@ import {
 import { AudioSettings } from '../types/game';
 
 interface TopBarProps {
+  caseTitleLine: string;
   chapter: string;
   discoveredCount: number;
   totalEvidence: number;
   contradictionsCount: number;
+  totalContradictions?: number;
   audioSettings: AudioSettings;
   lastSavedAt: string;
   canAccuse: boolean;
   hasOutcome: boolean;
   onUpdateAudio: (next: AudioSettings) => void;
   onToggleAudioPlay: () => void;
+  onOpenHelp: () => void;
+  onOpenCaseFiles: () => void;
   onOpenSettings: () => void;
   onOpenAccusation: () => void;
   onReturnToTitle: () => void;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
+  caseTitleLine,
   chapter,
   discoveredCount,
   totalEvidence,
   contradictionsCount,
+  totalContradictions = 5,
   audioSettings,
   lastSavedAt,
   canAccuse,
   hasOutcome,
   onUpdateAudio,
   onToggleAudioPlay,
+  onOpenHelp,
+  onOpenCaseFiles,
   onOpenSettings,
   onOpenAccusation,
   onReturnToTitle,
@@ -53,7 +63,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   }, [lastSavedAt]);
 
   return (
-    <header className="relative z-30 bg-[#FAF6ED] border-b border-[#302622]/15 px-4 md:px-7 py-3 flex items-center justify-between gap-6">
+    <header className="relative z-30 bg-[#FAF6ED] border-b border-[#302622]/15 px-4 md:px-7 py-3 flex items-center justify-between gap-4">
       {/* Zone 1: Case Brand Mark */}
       <div className="flex items-center gap-4 min-w-0">
         <button
@@ -61,7 +71,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           onClick={onReturnToTitle}
           className="font-serif text-sm md:text-base font-semibold tracking-wide text-[#302622] hover:text-[#713B46] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
-          CASE NO. 001 — THE MISSING MASTERPIECE
+          {caseTitleLine}
         </button>
       </div>
 
@@ -74,7 +84,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         </span>
         <span aria-hidden="true">·</span>
         <span className={contradictionsCount > 0 ? 'text-[#713B46] font-medium' : ''}>
-          Contradictions {contradictionsCount}/5
+          Contradictions {contradictionsCount}/{totalContradictions}
         </span>
         <span aria-hidden="true">·</span>
         <span className="inline-flex items-center gap-1 text-[#45413D]/80">
@@ -83,8 +93,28 @@ export const TopBar: React.FC<TopBarProps> = ({
         </span>
       </div>
 
-      {/* Zone 3: Audio, Settings & Accusation Action */}
-      <div className="flex items-center gap-2 md:gap-3 shrink-0">
+      {/* Zone 3: Library, Help, Audio, Settings & Accusation Action */}
+      <div className="flex items-center gap-2 shrink-0">
+        <button
+          type="button"
+          onClick={onOpenCaseFiles}
+          title="Case Files Archive"
+          className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-2 border border-[#302622]/15 bg-[#F3EBDD]/70 text-xs font-medium text-[#302622] hover:bg-[#302622]/5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          <FolderKanban className="w-3.5 h-3.5 text-[#713B46]" />
+          <span>Cases</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenHelp}
+          title="How to Play & Handbook"
+          className="inline-flex items-center gap-1.5 px-2.5 py-2 border border-[#302622]/15 bg-[#F3EBDD]/70 text-xs font-medium text-[#302622] hover:bg-[#302622]/5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          <HelpCircle className="w-3.5 h-3.5 text-[#713B46]" />
+          <span className="hidden md:inline">Help</span>
+        </button>
+
         {/* Audio Controls */}
         <div className="relative flex items-center border border-[#302622]/15 bg-[#F3EBDD]/70">
           <button

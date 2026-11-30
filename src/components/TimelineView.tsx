@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { AlertCircle, CheckCircle2, Lock } from 'lucide-react';
-import { TIMELINE_EVENTS } from '../data/mysteryData';
+import { PLAYABLE_CASES } from '../data/caseRegistry';
 import { GameState, SuspectId } from '../types/game';
 
 interface TimelineViewProps {
@@ -9,6 +9,7 @@ interface TimelineViewProps {
 
 export const TimelineView: React.FC<TimelineViewProps> = ({ gameState }) => {
   const [filterSuspect, setFilterSuspect] = useState<'all' | SuspectId>('all');
+  const engine = PLAYABLE_CASES[gameState.caseId] || PLAYABLE_CASES.case_001;
 
   const isEventUnlocked = (evId: string, reqEvidence?: string, reqContradiction?: string) => {
     if (reqContradiction) {
@@ -20,7 +21,7 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ gameState }) => {
     return Boolean(evId);
   };
 
-  const filteredEvents = TIMELINE_EVENTS.filter(
+  const filteredEvents = engine.timelineEvents.filter(
     (ev) => filterSuspect === 'all' || ev.suspectId === filterSuspect
   );
 
@@ -29,14 +30,14 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ gameState }) => {
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 border-b border-[#302622]/15 pb-5">
         <div>
           <p className="text-xs font-mono uppercase tracking-[0.2em] text-[#713B46]">
-            October 18 Chronology · 17:45 – 22:05
+            {engine.summary.location} · {engine.summary.dateLabel}
           </p>
           <h1 className="mt-1 font-serif text-3xl font-semibold text-[#302622]">
             Case Timeline
           </h1>
           <p className="mt-1.5 text-sm text-[#45413D] max-w-2xl">
-            Compare verified gallery activity against suspect alibis. Exposing red-string
-            contradictions unlocks hidden timestamps in red ink below.
+            Compare verified logs against suspect alibis. Exposing red-string contradictions unlocks
+            hidden timestamps in red ink below.
           </p>
         </div>
 
@@ -51,18 +52,22 @@ export const TimelineView: React.FC<TimelineViewProps> = ({ gameState }) => {
           >
             All Events
           </button>
-          {(['adrian', 'elias', 'vivienne', 'celeste', 'isabelle'] as SuspectId[]).map((id) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setFilterSuspect(id)}
-              className={`px-3 py-1.5 text-xs font-medium capitalize cursor-pointer ${
-                filterSuspect === id ? 'bg-[#FAF6ED] text-[#302622]' : 'text-[#45413D]'
-              }`}
-            >
-              {gameState.suspects[id].name.split(' ')[0]}
-            </button>
-          ))}
+          {engine.suspectOrder.map((id) => {
+            const s = gameState.suspects[id];
+            if (!s) return null;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setFilterSuspect(id)}
+                className={`px-3 py-1.5 text-xs font-medium cursor-pointer ${
+                  filterSuspect === id ? 'bg-[#FAF6ED] text-[#302622]' : 'text-[#45413D]'
+                }`}
+              >
+                {s.name.split(' ')[0]}
+              </button>
+            );
+          })}
         </div>
       </div>
 

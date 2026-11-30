@@ -612,6 +612,7 @@ export const ACCUSATION_METHODS = [
 export function createInitialGameState(): GameState {
   return {
     version: 1,
+    caseId: 'case_001',
     hasStarted: false,
     currentChapter: 'Chapter I · The Silent Frame',
     activeSection: 'case_file',

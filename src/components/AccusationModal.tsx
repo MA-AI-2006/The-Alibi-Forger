@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
 import {
   Award,
@@ -9,11 +9,7 @@ import {
   ShieldAlert,
   X,
 } from 'lucide-react';
-import {
-  ACCUSATION_METHODS,
-  ACCUSATION_MOTIVES,
-  evaluateAccusation,
-} from '../data/mysteryData';
+import { PLAYABLE_CASES } from '../data/caseRegistry';
 import { CaseOutcome, GameState, SuspectId } from '../types/game';
 
 interface AccusationModalProps {
@@ -24,8 +20,6 @@ interface AccusationModalProps {
   onClose: () => void;
 }
 
-const SUSPECT_ORDER: SuspectId[] = ['vivienne', 'adrian', 'celeste', 'elias', 'isabelle'];
-
 export const AccusationModal: React.FC<AccusationModalProps> = ({
   isOpen,
   gameState,
@@ -33,11 +27,30 @@ export const AccusationModal: React.FC<AccusationModalProps> = ({
   onResetCase,
   onClose,
 }) => {
+  const engine = PLAYABLE_CASES[gameState.caseId] || PLAYABLE_CASES.case_001;
+  const motives = engine.accusationMotives;
+  const methods = engine.accusationMethods;
+  const genuineWillOptions = engine.genuineWillOptions;
+
   const [selectedSuspect, setSelectedSuspect] = useState<SuspectId | null>(null);
-  const [selectedMotive, setSelectedMotive] = useState<string>(ACCUSATION_MOTIVES[0].id);
-  const [selectedMethod, setSelectedMethod] = useState<string>(ACCUSATION_METHODS[0].id);
+  const [selectedMotive, setSelectedMotive] = useState<string>(motives[0].id);
+  const [selectedMethod, setSelectedMethod] = useState<string>(methods[0].id);
+  const [selectedGenuineWill, setSelectedGenuineWill] = useState<string>(
+    genuineWillOptions?.[0]?.id || ''
+  );
   const [selectedEvidenceIds, setSelectedEvidenceIds] = useState<string[]>([]);
   const [confirmAbandon, setConfirmAbandon] = useState(false);
+
+  useEffect(() => {
+    if (isOpen && !gameState.outcome) {
+      setSelectedSuspect(null);
+      setSelectedMotive(motives[0].id);
+      setSelectedMethod(methods[0].id);
+      setSelectedGenuineWill(genuineWillOptions?.[0]?.id || '');
+      setSelectedEvidenceIds([]);
+      setConfirmAbandon(false);
+    }
+  }, [isOpen, gameState.outcome, gameState.caseId, motives, methods, genuineWillOptions]);
 
   if (!isOpen) return null;
 
@@ -55,21 +68,31 @@ export const AccusationModal: React.FC<AccusationModalProps> = ({
 
   const handleConfirmAccusation = () => {
     if (!selectedSuspect || selectedEvidenceIds.length === 0) return;
-    const outcome = evaluateAccusation(
+    const outcome = engine.evaluateAccusation(
       gameState,
       selectedSuspect,
       selectedMotive,
       selectedMethod,
-      selectedEvidenceIds
+      selectedEvidenceIds,
+      genuineWillOptions ? selectedGenuineWill : undefined
     );
     onSubmitOutcome(outcome);
   };
 
   const handleAbandon = () => {
+    const fallbackReveal =
+      gameState.caseId === 'case_002'
+        ? 'Professor Nikolai Weiss copied Eleanor’s satchel combination at dinner, borrowed Master Key #3 during the 22:55 Simplon halt, locked the empty satchel shell in Bin #12, and hid the Annex IV cipher book inside his dictionary.'
+        : gameState.caseId === 'case_003'
+          ? 'Conservatory Director Matthias Vogel sold Plates II & VII weeks prior, tripled the fire insurance rider, shut Valve Bank B at 22:35, set a linseed slow-burn timer at 22:50, and broke a duplicate key outside at 22:55.'
+          : gameState.caseId === 'case_004'
+            ? 'Will A (Foundation) was genuine. Bank Director Margot Mercier forged Will B on 1924 tea-stained paper using August Keller’s Venetian wax and putty off the broken 1884 stamp to cover an unauthorized 850,000 CHF pledge.'
+            : 'Conservator Adrian Vale accepted €650,000 from Celeste Moreau to extract "The Last Light" during Security Director Sterling’s 12-minute camera loop.';
+
     const outcome: CaseOutcome = {
       ending: 'unsolved_case',
       title: 'Unsolved Case',
-      subtitle: 'You closed the dossier before sunrise and returned the retainer.',
+      subtitle: 'You closed the dossier before delivering a formal accusation.',
       rating: 'Rank D · Inquiry Abandoned',
       score: Math.max(10, discoveredEvidence.length * 3),
       accusedSuspectId: null,
@@ -77,10 +100,8 @@ export const AccusationModal: React.FC<AccusationModalProps> = ({
       methodChosen: 'None submitted',
       evidenceUsedIds: [],
       usedForgery: false,
-      summary:
-        'Unwilling to risk a wrongful charge without further proof, you stepped away from the Étoile Gallery. By dawn, "The Last Light" had disappeared into a private Geneva vault.',
-      whatReallyHappened:
-        'Conservator Adrian Vale had accepted €650,000 from Celeste Moreau to extract the painting during Security Director Sterling’s 12-minute camera loop, passing Isabelle Hart on the rear freight stairs.',
+      summary: `Unwilling to risk a wrongful charge in ${engine.summary.title} without further proof, you closed the file prior to tribunal confrontation.`,
+      whatReallyHappened: fallbackReveal,
       cluesMissed: gameState.evidence
         .filter((e) => !e.discovered)
         .map((e) => `${e.title} (${e.code})`),
@@ -142,14 +163,14 @@ export const AccusationModal: React.FC<AccusationModalProps> = ({
             <div className="p-4 bg-[#F3EBDD] border border-[#302622]/15">
               <p className="font-serif text-xl font-semibold text-[#302622]">
                 {outcome.accusedSuspectId
-                  ? gameState.suspects[outcome.accusedSuspectId].name
+                  ? gameState.suspects[outcome.accusedSuspectId]?.name || 'Unknown'
                   : 'None Named'}
               </p>
               <p className="text-[11px] text-[#45413D] mt-1">Accused Party</p>
             </div>
             <div className="p-4 bg-[#F3EBDD] border border-[#302622]/15">
               <p className="font-serif text-xl font-semibold text-[#713B46]">
-                {gameState.discoveredContradictionIds.length}/5
+                {gameState.discoveredContradictionIds.length}/{engine.contradictions.length}
               </p>
               <p className="text-[11px] text-[#45413D] mt-1">Contradictions Exposed</p>
             </div>
@@ -161,11 +182,16 @@ export const AccusationModal: React.FC<AccusationModalProps> = ({
                 Outcome Summary
               </h3>
               <p className="text-[#302622]">{outcome.summary}</p>
+              {outcome.genuineWillChosen && (
+                <p className="mt-2 text-xs font-mono text-[#713B46]">
+                  Genuine Will Declared: {outcome.genuineWillChosen}
+                </p>
+              )}
             </div>
 
             <div className="p-5 bg-[#FAF6ED] border border-[#B49A6A]/50">
               <h3 className="font-mono text-xs uppercase tracking-wider text-[#713B46] mb-2">
-                What Really Happened at The Étoile Gallery
+                What Really Happened · {engine.summary.title}
               </h3>
               <p className="text-[#302622]">{outcome.whatReallyHappened}</p>
             </div>
@@ -211,7 +237,7 @@ export const AccusationModal: React.FC<AccusationModalProps> = ({
               className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#713B46] hover:bg-[#824652] text-[#FAF6ED] text-xs font-medium cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              <span>Play Again (New Investigation)</span>
+              <span>Replay Case (New Investigation)</span>
             </button>
           </div>
         </motion.div>
@@ -225,14 +251,14 @@ export const AccusationModal: React.FC<AccusationModalProps> = ({
         <div className="flex items-start justify-between gap-4 border-b border-[#302622]/15 pb-4">
           <div>
             <p className="font-mono text-xs uppercase tracking-[0.2em] text-[#713B46]">
-              Private Salon Tribunal · Final Accusation
+              {engine.summary.caseNumber} · Final Tribunal Accusation
             </p>
             <h2 className="mt-1 font-serif text-2xl md:text-3xl font-semibold">
-              Expose the Truth
+              Expose the Truth · {engine.summary.title}
             </h2>
             <p className="mt-1 text-xs text-[#45413D]">
-              Name the thief, establish motive and execution, and present up to 3 supporting
-              exhibits.
+              Name the responsible party, establish motive and execution, and present up to 3
+              supporting exhibits.
             </p>
           </div>
           <button
@@ -249,11 +275,12 @@ export const AccusationModal: React.FC<AccusationModalProps> = ({
           {/* Step 1: Select Suspect */}
           <div>
             <p className="text-xs font-mono uppercase tracking-wider text-[#713B46] mb-3">
-              01. Who Committed the Theft?
+              01. Who Committed the Crime?
             </p>
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-              {SUSPECT_ORDER.map((id) => {
+              {engine.suspectOrder.map((id) => {
                 const s = gameState.suspects[id];
+                if (!s) return null;
                 const active = selectedSuspect === id;
                 return (
                   <button
@@ -280,6 +307,31 @@ export const AccusationModal: React.FC<AccusationModalProps> = ({
             </div>
           </div>
 
+          {/* Case 004 Exclusive: Declare Genuine Will */}
+          {genuineWillOptions && (
+            <div>
+              <p className="text-xs font-mono uppercase tracking-wider text-[#713B46] mb-2">
+                Genuine Testament · Which Will Reflects Conrad Mercier’s True Wishes?
+              </p>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {genuineWillOptions.map((w) => (
+                  <button
+                    key={w.id}
+                    type="button"
+                    onClick={() => setSelectedGenuineWill(w.id)}
+                    className={`w-full text-left p-3 border text-xs leading-relaxed transition-colors cursor-pointer ${
+                      selectedGenuineWill === w.id
+                        ? 'bg-[#302622] text-[#FAF6ED] border-[#302622]'
+                        : 'bg-[#F3EBDD]/60 text-[#302622] border-[#302622]/15'
+                    }`}
+                  >
+                    {w.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Step 2 & 3: Motive & Method */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div>
@@ -287,7 +339,7 @@ export const AccusationModal: React.FC<AccusationModalProps> = ({
                 02. Primary Motive
               </p>
               <div className="space-y-2">
-                {ACCUSATION_MOTIVES.map((m) => (
+                {motives.map((m) => (
                   <button
                     key={m.id}
                     type="button"
@@ -309,7 +361,7 @@ export const AccusationModal: React.FC<AccusationModalProps> = ({
                 03. Execution Method
               </p>
               <div className="space-y-2">
-                {ACCUSATION_METHODS.map((m) => (
+                {methods.map((m) => (
                   <button
                     key={m.id}
                     type="button"

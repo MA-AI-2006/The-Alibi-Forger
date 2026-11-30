@@ -2,16 +2,20 @@ import React from 'react';
 import {
   BookOpen,
   Clock,
+  Compass,
   FileText,
   FolderOpen,
   LayoutGrid,
   MessageSquareQuote,
+  Microscope,
   Scissors,
   Users,
 } from 'lucide-react';
+import { PLAYABLE_CASES } from '../data/caseRegistry';
 import { NavSection } from '../types/game';
 
 interface FolderNavProps {
+  caseId: string;
   activeSection: NavSection;
   onSelect: (section: NavSection) => void;
   forgedCount: number;
@@ -20,22 +24,8 @@ interface FolderNavProps {
   totalEvidence: number;
 }
 
-const NAV_ITEMS: {
-  id: NavSection;
-  index: string;
-  label: string;
-  icon: React.FC<{ className?: string }>;
-}[] = [
-  { id: 'case_file', index: '01', label: 'Case File', icon: FolderOpen },
-  { id: 'evidence_board', index: '02', label: 'Evidence Board', icon: LayoutGrid },
-  { id: 'suspects', index: '03', label: 'Suspects', icon: Users },
-  { id: 'interrogation', index: '04', label: 'Interrogation Room', icon: MessageSquareQuote },
-  { id: 'forgery_desk', index: '05', label: 'Forgery Desk', icon: Scissors },
-  { id: 'timeline', index: '06', label: 'Case Timeline', icon: Clock },
-  { id: 'journal', index: '07', label: 'Detective Journal', icon: BookOpen },
-];
-
 export const FolderNav: React.FC<FolderNavProps> = ({
+  caseId,
   activeSection,
   onSelect,
   forgedCount,
@@ -43,6 +33,40 @@ export const FolderNav: React.FC<FolderNavProps> = ({
   discoveredCount,
   totalEvidence,
 }) => {
+  const engine = PLAYABLE_CASES[caseId] || PLAYABLE_CASES.case_001;
+  const hasLocations = Boolean(engine.locations && engine.locations.length > 0);
+  const hasDocLab = Boolean(engine.docDimensions && engine.docDimensions.length > 0);
+
+  const locationLabel =
+    caseId === 'case_002'
+      ? 'Explore Train'
+      : caseId === 'case_003'
+        ? 'Explore Estate'
+        : caseId === 'case_004'
+          ? 'Explore Bank'
+          : 'Explore Scene';
+
+  const rawItems: {
+    id: NavSection;
+    label: string;
+    icon: React.FC<{ className?: string }>;
+  }[] = [
+    { id: 'case_file', label: 'Case File', icon: FolderOpen },
+    ...(hasLocations ? [{ id: 'locations' as NavSection, label: locationLabel, icon: Compass }] : []),
+    ...(hasDocLab ? [{ id: 'document_lab' as NavSection, label: 'Document Lab', icon: Microscope }] : []),
+    { id: 'evidence_board', label: 'Evidence Board', icon: LayoutGrid },
+    { id: 'suspects', label: 'Suspects', icon: Users },
+    { id: 'interrogation', label: 'Interrogation Room', icon: MessageSquareQuote },
+    { id: 'forgery_desk', label: 'Forgery Desk', icon: Scissors },
+    { id: 'timeline', label: 'Case Timeline', icon: Clock },
+    { id: 'journal', label: 'Detective Journal', icon: BookOpen },
+  ];
+
+  const navItems = rawItems.map((item, idx) => ({
+    ...item,
+    index: String(idx + 1).padStart(2, '0'),
+  }));
+
   return (
     <>
       {/* Desktop Slim Folder-Tab Rail */}
@@ -56,7 +80,7 @@ export const FolderNav: React.FC<FolderNavProps> = ({
           </p>
 
           <nav className="mt-3 space-y-1.5">
-            {NAV_ITEMS.map((item) => {
+            {navItems.map((item) => {
               const Icon = item.icon;
               const isActive = activeSection === item.id;
               return (
@@ -112,7 +136,7 @@ export const FolderNav: React.FC<FolderNavProps> = ({
         <div className="mx-2 p-3.5 bg-[#FAF6ED]/80 border border-[#302622]/10 text-[11px] text-[#45413D]">
           <div className="flex items-center gap-2 font-serif font-semibold text-[#302622]">
             <FileText className="w-3.5 h-3.5 text-[#713B46]" />
-            <span>Étoile Retainer</span>
+            <span>{engine.retainerLabel}</span>
           </div>
           <p className="mt-1.5 leading-relaxed">
             Connect clues with red string on the Evidence Board to expose contradictions before
@@ -126,7 +150,7 @@ export const FolderNav: React.FC<FolderNavProps> = ({
         aria-label="Investigation Folders Mobile"
         className="lg:hidden flex items-center gap-1.5 overflow-x-auto bg-[#E9DEC9] border-b border-[#302622]/15 px-3 py-2 shrink-0"
       >
-        {NAV_ITEMS.map((item) => {
+        {navItems.map((item) => {
           const Icon = item.icon;
           const isActive = activeSection === item.id;
           return (

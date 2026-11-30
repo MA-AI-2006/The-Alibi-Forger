@@ -10,7 +10,7 @@ import {
   X,
   ZoomIn,
 } from 'lucide-react';
-import { CONTRADICTIONS } from '../data/mysteryData';
+import { PLAYABLE_CASES } from '../data/caseRegistry';
 import { EvidenceItem, GameState, NavSection } from '../types/game';
 import { EvidenceVisual } from './EvidenceVisual';
 
@@ -25,6 +25,7 @@ interface EvidenceBoardViewProps {
   } | null;
   onRemoveConnection: (connectionId: string) => void;
   onUnlockEvidence?: (id: string) => void;
+  onInspectEvidence?: (id: string) => void;
   onNavigate: (section: NavSection) => void;
 }
 
@@ -36,6 +37,7 @@ export const EvidenceBoardView: React.FC<EvidenceBoardViewProps> = ({
   onConnectEvidence,
   onRemoveConnection,
   onUnlockEvidence,
+  onInspectEvidence,
   onNavigate,
 }) => {
   const boardRef = useRef<HTMLDivElement | null>(null);
@@ -49,6 +51,7 @@ export const EvidenceBoardView: React.FC<EvidenceBoardViewProps> = ({
   } | null>(null);
   const [filterMode, setFilterMode] = useState<'all' | 'important'>('all');
 
+  const engine = PLAYABLE_CASES[gameState.caseId] || PLAYABLE_CASES.case_001;
   const discoveredEvidence = gameState.evidence.filter((e) => e.discovered);
   const lockedEvidence = gameState.evidence.filter((e) => !e.discovered);
 
@@ -80,6 +83,7 @@ export const EvidenceBoardView: React.FC<EvidenceBoardViewProps> = ({
     }
     setInspectedId(item.id);
     setNoteDraft(item.userNote || '');
+    onInspectEvidence?.(item.id);
   };
 
   // Drag handler on desktop corkboard (percentage coordinates)
@@ -303,7 +307,7 @@ export const EvidenceBoardView: React.FC<EvidenceBoardViewProps> = ({
               Active Red-String Threads ({gameState.connections.length})
             </h2>
             <span className="text-xs font-mono text-[#713B46]">
-              {gameState.discoveredContradictionIds.length}/5 Contradictions
+              {gameState.discoveredContradictionIds.length}/{engine.contradictions.length} Contradictions
             </span>
           </div>
 
@@ -317,7 +321,7 @@ export const EvidenceBoardView: React.FC<EvidenceBoardViewProps> = ({
               {gameState.connections.map((conn) => {
                 const from = gameState.evidence.find((e) => e.id === conn.fromId);
                 const to = gameState.evidence.find((e) => e.id === conn.toId);
-                const contradiction = CONTRADICTIONS.find((c) => c.id === conn.contradictionId);
+                const contradiction = engine.contradictions.find((c) => c.id === conn.contradictionId);
                 return (
                   <li
                     key={conn.id}
@@ -363,7 +367,7 @@ export const EvidenceBoardView: React.FC<EvidenceBoardViewProps> = ({
 
           {lockedEvidence.length === 0 ? (
             <p className="mt-4 text-xs text-[#713B46] font-medium">
-              All 10 forensic exhibits in Case No. 001 have been uncovered.
+              All {gameState.evidence.length} forensic exhibits in {engine.summary.caseNumber} have been uncovered.
             </p>
           ) : (
             <ul className="mt-3 space-y-2.5">
@@ -493,7 +497,9 @@ export const EvidenceBoardView: React.FC<EvidenceBoardViewProps> = ({
                     <span>{inspectedItem.isImportant ? 'Marked Key Clue' : 'Mark Important'}</span>
                   </button>
 
-                  {(inspectedItem.id === 'ev_receipt' || inspectedItem.id === 'ev_audio') && (
+                  {(inspectedItem.id === 'ev_receipt' ||
+                    inspectedItem.id === 'ev_audio' ||
+                    engine.forgeryTemplates?.some((t) => t.evidenceId === inspectedItem.id)) && (
                     <button
                       type="button"
                       onClick={() => {

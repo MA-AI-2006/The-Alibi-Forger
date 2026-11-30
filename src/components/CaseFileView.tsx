@@ -3,12 +3,15 @@ import { motion } from 'motion/react';
 import {
   ArrowRight,
   BookmarkCheck,
+  Compass,
   MessageSquareQuote,
+  Microscope,
   Plus,
   Scissors,
   Sparkles,
   Trash2,
 } from 'lucide-react';
+import { PLAYABLE_CASES } from '../data/caseRegistry';
 import {
   GameState,
   NavSection,
@@ -26,8 +29,6 @@ interface CaseFileViewProps {
   onMoveStickyNote: (id: string, x: number, y: number) => void;
 }
 
-const SUSPECT_ORDER: SuspectId[] = ['vivienne', 'adrian', 'celeste', 'elias', 'isabelle'];
-
 export const CaseFileView: React.FC<CaseFileViewProps> = ({
   gameState,
   onNavigate,
@@ -40,10 +41,14 @@ export const CaseFileView: React.FC<CaseFileViewProps> = ({
   const [newNoteColor, setNewNoteColor] = useState<StickyNote['color']>('ivory');
   const [showNoteForm, setShowNoteForm] = useState(false);
 
-  const crimeScene = gameState.evidence.find((e) => e.id === 'ev_crime_scene')!;
+  const engine = PLAYABLE_CASES[gameState.caseId] || PLAYABLE_CASES.case_001;
+  const heroExhibit =
+    gameState.evidence.find((e) => e.id === engine.heroEvidenceId) || gameState.evidence[0];
   const discoveredCount = gameState.evidence.filter((e) => e.discovered).length;
   const totalCount = gameState.evidence.length;
   const contradictionsCount = gameState.discoveredContradictionIds.length;
+  const totalContradictions = engine.contradictions.length;
+  const sealedRemaining = gameState.evidence.filter((e) => !e.discovered).length;
 
   const handleCreateNote = (e: React.FormEvent) => {
     e.preventDefault();
@@ -66,19 +71,39 @@ export const CaseFileView: React.FC<CaseFileViewProps> = ({
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-[#302622]/15 pb-5">
         <div>
           <p className="text-xs font-mono uppercase tracking-[0.2em] text-[#713B46]">
-            The Étoile Gallery · October 18, 22:30
+            {engine.summary.location} · {engine.summary.dateLabel}
           </p>
           <h1 className="mt-1 font-serif text-3xl md:text-4xl font-semibold text-[#302622]">
-            Investigation Desk
+            {gameState.caseId === 'case_001'
+              ? 'Investigation Desk'
+              : `${engine.summary.title}`}
           </h1>
           <p className="mt-2 text-sm text-[#45413D] max-w-2xl leading-relaxed">
-            Henri Delacroix’s <em>The Last Light</em> vanished during tonight’s private gala.
-            Review the crime scene, examine suspect Polaroids, pin desk notes, or step directly into
-            the Interrogation Room.
+            {engine.deskAtmosphereNote}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          {engine.locations && engine.locations.length > 0 && (
+            <button
+              type="button"
+              onClick={() => onNavigate('locations')}
+              className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#302622] hover:bg-[#45413D] text-[#FAF6ED] text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Compass className="w-3.5 h-3.5 text-[#B49A6A]" />
+              <span>Explore Scene ({engine.locations.length})</span>
+            </button>
+          )}
+          {engine.docDimensions && engine.docDimensions.length > 0 && (
+            <button
+              type="button"
+              onClick={() => onNavigate('document_lab')}
+              className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#FAF6ED] hover:bg-[#302622] hover:text-[#FAF6ED] border border-[#B49A6A] text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Microscope className="w-3.5 h-3.5 text-[#713B46]" />
+              <span>Document Lab</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => onNavigate('evidence_board')}
@@ -101,7 +126,7 @@ export const CaseFileView: React.FC<CaseFileViewProps> = ({
       {/* Physical Detective Desk Surface */}
       <section className="relative desk-wood-surface p-5 md:p-8 border border-[#302622]/30 paper-shadow overflow-hidden">
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-7 items-start">
-          {/* Left Focal Exhibit: Pinned Crime Scene + Case Brief */}
+          {/* Left Focal Exhibit: Pinned Primary Exhibit + Inquiry Ledger */}
           <div className="xl:col-span-5 space-y-5">
             <motion.div
               whileHover={{ rotate: -0.4 }}
@@ -110,18 +135,31 @@ export const CaseFileView: React.FC<CaseFileViewProps> = ({
             >
               <div className="washi-tape absolute -top-3 left-8 w-20 h-5 rotate-2" />
               <div className="flex items-center justify-between text-[11px] font-mono text-[#713B46] mb-2">
-                <span>EXHIBIT A · CRIME SCENE</span>
-                <span>22:15 HRS</span>
+                <span>EXHIBIT A · PRIMARY BRIEF</span>
+                <span>{heroExhibit.timestamp}</span>
               </div>
-              <EvidenceVisual evidence={crimeScene} />
+              {gameState.caseId !== 'case_001' && engine.summary.coverImage ? (
+                <div className="relative h-48 bg-[#1D1613] overflow-hidden border border-[#B49A6A]/40 mb-1">
+                  <img
+                    src={engine.summary.coverImage}
+                    alt={engine.summary.title}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover opacity-90"
+                  />
+                </div>
+              ) : (
+                <EvidenceVisual evidence={heroExhibit} />
+              )}
               <h2 className="mt-3 font-serif text-xl font-semibold text-[#302622]">
-                “The Last Light” — Empty Stretcher Frame
+                {gameState.caseId === 'case_001'
+                  ? '“The Last Light” — Empty Stretcher Frame'
+                  : heroExhibit.title}
               </h2>
               <p className="mt-1.5 text-xs text-[#45413D] leading-relaxed">
-                {crimeScene.detailText}
+                {heroExhibit.detailText}
               </p>
               <div className="mt-4 pt-3 border-t border-dashed border-[#302622]/20 flex items-center justify-between text-[11px] text-[#45413D]">
-                <span>Hall B · Insured €4.2M</span>
+                <span>{heroExhibit.location}</span>
                 <button
                   type="button"
                   onClick={() => onNavigate('evidence_board')}
@@ -139,7 +177,15 @@ export const CaseFileView: React.FC<CaseFileViewProps> = ({
                   Inquiry Ledger
                 </span>
                 <span className="font-mono text-xs text-[#302622] tabular-nums">
-                  {Math.round(((discoveredCount + contradictionsCount * 2) / 20) * 100)}% Dossier
+                  {Math.min(
+                    100,
+                    Math.round(
+                      ((discoveredCount + contradictionsCount * 2) /
+                        (totalCount + totalContradictions * 2)) *
+                        100
+                    )
+                  )}
+                  % Dossier
                 </span>
               </div>
               <div className="mt-3 grid grid-cols-3 gap-3 text-center">
@@ -151,7 +197,7 @@ export const CaseFileView: React.FC<CaseFileViewProps> = ({
                 </div>
                 <div className="p-2 bg-[#FAF6ED] border border-[#302622]/10">
                   <p className="font-serif text-2xl font-semibold text-[#713B46] tabular-nums">
-                    {contradictionsCount}/5
+                    {contradictionsCount}/{totalContradictions}
                   </p>
                   <p className="text-[11px] text-[#45413D]">Contradictions</p>
                 </div>
@@ -187,15 +233,16 @@ export const CaseFileView: React.FC<CaseFileViewProps> = ({
 
             {/* Organic Polaroid Spread */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-              {SUSPECT_ORDER.map((id, idx) => {
+              {engine.suspectOrder.map((id, idx) => {
                 const s = gameState.suspects[id];
+                if (!s) return null;
                 const tilts = ['-rotate-2', 'rotate-1', '-rotate-1', 'rotate-2', '-rotate-1'];
                 return (
                   <motion.article
                     key={id}
                     whileHover={{ y: -4, rotate: 0 }}
                     transition={{ duration: 0.18 }}
-                    className={`bg-[#FAF6ED] p-3 pb-3.5 border border-[#302622]/20 polaroid-shadow ${tilts[idx]} flex flex-col justify-between`}
+                    className={`bg-[#FAF6ED] p-3 pb-3.5 border border-[#302622]/20 polaroid-shadow ${tilts[idx % tilts.length]} flex flex-col justify-between`}
                   >
                     <div>
                       <div className="relative aspect-[4/5] bg-[#241C18] overflow-hidden border border-[#302622]/15">
@@ -248,8 +295,9 @@ export const CaseFileView: React.FC<CaseFileViewProps> = ({
                     Uncover Hidden Clues
                   </h3>
                   <p className="mt-1.5 text-xs text-[#45413D] leading-relaxed">
-                    Four confidential clues remain locked in suspect memories. Press suspects with
-                    contradictions—or fabricate a convincing bluff at the Forgery Desk.
+                    {sealedRemaining > 0
+                      ? `${sealedRemaining} sealed lead(s) remain locked in scenes or suspect memories. Inspect locations, connect red threads, or bluff at the Forgery Desk.`
+                      : 'All physical leads in this dossier are uncovered. Connect contradictions and deliver your verdict.'}
                   </p>
                 </div>
                 <button
@@ -332,7 +380,11 @@ export const CaseFileView: React.FC<CaseFileViewProps> = ({
                     drag
                     dragMomentum={false}
                     onDragEnd={(_, info) =>
-                      onMoveStickyNote(note.id, note.x + info.offset.x * 0.1, note.y + info.offset.y * 0.1)
+                      onMoveStickyNote(
+                        note.id,
+                        note.x + info.offset.x * 0.1,
+                        note.y + info.offset.y * 0.1
+                      )
                     }
                     whileHover={{ scale: 1.02 }}
                     className={`${noteColorMap[note.color]} p-4 border paper-shadow cursor-grab active:cursor-grabbing relative`}

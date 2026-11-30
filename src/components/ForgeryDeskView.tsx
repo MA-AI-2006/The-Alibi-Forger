@@ -14,6 +14,7 @@ import {
   Volume2,
 } from 'lucide-react';
 import { AUDIO_SEGMENTS } from '../data/mysteryData';
+import { PLAYABLE_CASES } from '../data/caseRegistry';
 import { ForgedEvidence, GameState, NavSection } from '../types/game';
 import { soundEngine } from '../audio/soundEngine';
 import { ForgedBadgeVisual } from './EvidenceVisual';
@@ -31,18 +32,46 @@ export const ForgeryDeskView: React.FC<ForgeryDeskViewProps> = ({
   onDeleteForged,
   onNavigate,
 }) => {
+  const engine = PLAYABLE_CASES[gameState.caseId] || PLAYABLE_CASES.case_001;
+  const templates = engine.forgeryTemplates;
+  const isCustomMultiCase = Boolean(templates && templates.length > 0);
+
   const [activeTool, setActiveTool] = useState<'receipt' | 'audio'>('receipt');
 
-  // Tool A: Receipt / Log Editor state
+  // Case 001 Receipt / Log Editor state
   const [selectedDocId, setSelectedDocId] = useState<'ev_receipt' | 'ev_security_log'>(
     'ev_receipt'
   );
-  const [forgedDate, setForgedDate] = useState('Oct 18');
-  const [forgedTime, setForgedTime] = useState('21:46');
-  const [forgedPerson, setForgedPerson] = useState('A. Vale');
+  const [forgedDate, setForgedDate] = useState(
+    templates?.[0]?.defaultDate || 'Oct 18'
+  );
+  const [forgedTime, setForgedTime] = useState(
+    templates?.[0]?.defaultTime || '21:46'
+  );
+  const [forgedPerson, setForgedPerson] = useState(
+    templates?.[0]?.defaultSubject || 'A. Vale'
+  );
+  const [selectedTemplateIdx, setSelectedTemplateIdx] = useState(0);
   const [receiptSavedBanner, setReceiptSavedBanner] = useState<string | null>(null);
 
-  // Tool B: Audio Splicing Studio state
+  // Sync defaults when switching cases or templates
+  useEffect(() => {
+    if (templates && templates.length > 0) {
+      const tpl = templates[0];
+      setSelectedTemplateIdx(0);
+      setForgedDate(tpl.defaultDate);
+      setForgedTime(tpl.defaultTime);
+      setForgedPerson(tpl.defaultSubject);
+      setReceiptSavedBanner(null);
+      setActiveTool('receipt');
+    } else {
+      setForgedDate('Oct 18');
+      setForgedTime('21:46');
+      setForgedPerson('A. Vale');
+    }
+  }, [gameState.caseId, templates]);
+
+  // Tool B (Case 001): Audio Splicing Studio state
   const [segmentOrder, setSegmentOrder] = useState<string[]>(
     AUDIO_SEGMENTS.map((s) => s.id)
   );
@@ -58,9 +87,283 @@ export const ForgeryDeskView: React.FC<ForgeryDeskViewProps> = ({
     };
   }, []);
 
+  // Multi-Case (002/003/004) Document Manipulation Forge
+  if (isCustomMultiCase && templates) {
+    const activeTpl = templates[selectedTemplateIdx] || templates[0];
+    const baseDoc =
+      gameState.evidence.find((e) => e.id === activeTpl.evidenceId) ||
+      gameState.evidence[0];
+
+    const timeChanged = forgedTime.trim() !== activeTpl.origTime;
+    const dateChanged = forgedDate.trim() !== activeTpl.origDate;
+    const subjChanged = forgedPerson.trim() !== activeTpl.origSubject;
+
+    const risk = Math.min(
+      95,
+      18 + (timeChanged ? 15 : 0) + (dateChanged ? 24 : 0) + (subjChanged ? 28 : 0)
+    );
+    const confidence = Math.max(25, 96 - risk);
+    const forgedSummary = activeTpl.formatLine(forgedDate, forgedTime, forgedPerson);
+
+    const handleSaveCustomForgery = () => {
+      soundEngine.playSfx('stamp');
+      onSaveForged({
+        id: `forged_doc_${Date.now()}`,
+        baseEvidenceId: baseDoc.id,
+        kind: 'document',
+        title: `Altered ${activeTpl.categoryLabel} (${forgedTime})`,
+        code: `FRG-${gameState.forgedEvidence.length + 1}`,
+        createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        originalSummary: baseDoc.authenticText,
+        forgedSummary,
+        forgedDate,
+        forgedTimestamp: forgedTime,
+        forgedTargetName: forgedPerson,
+        forgeryConfidence: confidence,
+        detectionRisk: risk,
+        timesPresented: 0,
+      });
+      setReceiptSavedBanner(
+        `Forged ${activeTpl.categoryLabel.toLowerCase()} stamped and saved to your Interrogation inventory.`
+      );
+    };
+
+    return (
+      <div className="space-y-7">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-[#302622]/15 pb-5">
+          <div>
+            <p className="text-xs font-mono uppercase tracking-[0.2em] text-[#713B46]">
+              {engine.summary.caseNumber} · Forensic Manipulation Workbench
+            </p>
+            <h1 className="mt-1 font-serif text-3xl font-semibold text-[#302622]">
+              The Forgery Desk
+            </h1>
+            <p className="mt-1.5 text-sm text-[#45413D] max-w-2xl">
+              Fabricate altered records, timestamps, or forensic comparisons tailored to{' '}
+              <strong>{engine.summary.title}</strong>. Sharp suspects can spot clumsy forgeries and
+              turn hostile.
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 items-start">
+          <div className="lg:col-span-5 bg-[#FAF6ED] border border-[#302622]/20 p-6 paper-shadow space-y-5">
+            <div>
+              <p className="text-xs font-mono uppercase tracking-wider text-[#713B46]">
+                Step 01 · Select Target Document Class
+              </p>
+              <div className="mt-2.5 grid grid-cols-1 gap-2">
+                {templates.map((tpl, idx) => {
+                  const doc = gameState.evidence.find((e) => e.id === tpl.evidenceId);
+                  const active = idx === selectedTemplateIdx;
+                  return (
+                    <button
+                      key={tpl.evidenceId + idx}
+                      type="button"
+                      onClick={() => {
+                        setSelectedTemplateIdx(idx);
+                        setForgedDate(tpl.defaultDate);
+                        setForgedTime(tpl.defaultTime);
+                        setForgedPerson(tpl.defaultSubject);
+                        setReceiptSavedBanner(null);
+                      }}
+                      className={`p-3 text-left border transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-[#302622] text-[#FAF6ED] border-[#302622]'
+                          : 'bg-[#F3EBDD]/60 text-[#302622] border-[#302622]/15'
+                      }`}
+                    >
+                      <p className="font-mono text-[10px] opacity-80">
+                        {tpl.categoryLabel} · {doc?.code || 'DOC'}
+                      </p>
+                      <p className="font-serif text-sm font-semibold mt-0.5">
+                        {doc?.title || tpl.categoryLabel}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-3 pt-3 border-t border-[#302622]/10">
+              <p className="text-xs font-mono uppercase tracking-wider text-[#713B46]">
+                Step 02 · Modify Forensic Fields
+              </p>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] text-[#45413D] mb-1">Displayed Date</label>
+                  <input
+                    type="text"
+                    value={forgedDate}
+                    onChange={(e) => setForgedDate(e.target.value)}
+                    className="w-full px-3 py-2 bg-[#F3EBDD]/70 border border-[#302622]/20 font-mono text-xs text-[#302622] focus:outline-none focus:border-[#713B46]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-[#45413D] mb-1">
+                    Timestamp / Calibration
+                  </label>
+                  <input
+                    type="text"
+                    value={forgedTime}
+                    onChange={(e) => setForgedTime(e.target.value)}
+                    className="w-full px-3 py-2 bg-[#F3EBDD]/70 border border-[#302622]/20 font-mono text-xs text-[#302622] focus:outline-none focus:border-[#713B46]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] text-[#45413D] mb-1">
+                  Attributed Party / Finding
+                </label>
+                <input
+                  type="text"
+                  value={forgedPerson}
+                  onChange={(e) => setForgedPerson(e.target.value)}
+                  className="w-full px-3 py-2 bg-[#F3EBDD]/70 border border-[#302622]/20 font-mono text-xs text-[#302622] focus:outline-none focus:border-[#713B46]"
+                />
+              </div>
+            </div>
+
+            <div className="pt-3 border-t border-[#302622]/10 space-y-3">
+              <div>
+                <div className="flex justify-between text-xs mb-1">
+                  <span>Forgery Confidence</span>
+                  <span className="font-mono text-[#302622] tabular-nums">{confidence}%</span>
+                </div>
+                <div className="h-2 bg-[#302622]/10">
+                  <div className="h-full bg-[#A6AC91] transition-all" style={{ width: `${confidence}%` }} />
+                </div>
+              </div>
+              <div>
+                <div className="flex justify-between text-xs mb-1">
+                  <span>Risk of Detection</span>
+                  <span className="font-mono text-[#713B46] tabular-nums">{risk}%</span>
+                </div>
+                <div className="h-2 bg-[#302622]/10">
+                  <div className="h-full bg-[#713B46] transition-all" style={{ width: `${risk}%` }} />
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleSaveCustomForgery}
+              className="w-full py-3 px-4 bg-[#713B46] hover:bg-[#824652] text-[#FAF6ED] text-xs font-medium inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+            >
+              <Stamp className="w-4 h-4" />
+              <span>Stamp & Save Forged Evidence</span>
+            </button>
+
+            {receiptSavedBanner && (
+              <p className="text-xs text-[#713B46] font-medium flex items-center gap-1.5">
+                <Check className="w-4 h-4" />
+                <span>{receiptSavedBanner}</span>
+              </p>
+            )}
+          </div>
+
+          <div className="lg:col-span-7 bg-[#241C18] p-6 border border-[#302622] paper-shadow text-[#FAF6ED] space-y-5">
+            <div className="flex items-center justify-between border-b border-[#FAF6ED]/15 pb-3">
+              <span className="font-mono text-xs uppercase tracking-wider text-[#B49A6A]">
+                Side-by-Side Comparison · {activeTpl.categoryLabel}
+              </span>
+              <span className="text-[11px] font-mono text-[#C99D9B]">
+                Original Truth Remains Protected
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              <div className="bg-[#FAF6ED] text-[#302622] p-5 border border-[#B49A6A]/40">
+                <div className="flex items-center justify-between border-b border-[#302622]/15 pb-2 text-[10px] font-mono text-[#45413D]">
+                  <span>AUTHENTIC RECORD</span>
+                  <span>{baseDoc.code}</span>
+                </div>
+                <p className="mt-3 font-serif text-base font-semibold">{baseDoc.title}</p>
+                <div className="mt-3 p-3 bg-[#F3EBDD] border border-[#302622]/15 font-mono text-xs leading-relaxed">
+                  {baseDoc.authenticText}
+                </div>
+                <p className="mt-3 text-[11px] text-[#45413D]">
+                  Authentic anchor: <strong>{activeTpl.origDate} · {activeTpl.origTime}</strong>
+                </p>
+              </div>
+
+              <div className="bg-[#FAF6ED] text-[#302622] p-5 border-2 border-[#713B46] relative">
+                <div className="flex items-center justify-between border-b border-[#713B46]/25 pb-2 text-[10px] font-mono text-[#713B46]">
+                  <span>FORGED FABRICATION</span>
+                  <span>RISK {risk}%</span>
+                </div>
+                <p className="mt-3 font-serif text-base font-semibold">{activeTpl.categoryLabel}</p>
+                <div className="mt-3 p-3 bg-[#F5E4E3]/60 border border-[#713B46]/35 font-mono text-xs leading-relaxed text-[#302622]">
+                  {forgedSummary}
+                </div>
+                <p className="mt-3 text-[11px] text-[#713B46]">
+                  Altered anchor: <strong>{forgedDate} · {forgedTime}</strong>
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Forged Vault */}
+        <section className="bg-[#FAF6ED] border border-[#302622]/15 p-6 paper-shadow">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#302622]/10 pb-3">
+            <div>
+              <h2 className="font-serif text-xl font-semibold text-[#302622]">
+                Forged Exhibits Vault ({gameState.forgedEvidence.length})
+              </h2>
+              <p className="text-xs text-[#45413D]">
+                Present these fabrications inside the Interrogation Room to test suspect composure.
+              </p>
+            </div>
+            {gameState.forgedEvidence.length > 0 && (
+              <button
+                type="button"
+                onClick={() => onNavigate('interrogation')}
+                className="inline-flex items-center gap-2 px-4 py-2 bg-[#302622] text-[#FAF6ED] text-xs font-medium cursor-pointer"
+              >
+                <MessageSquareQuote className="w-3.5 h-3.5" />
+                <span>Take to Interrogation Room</span>
+              </button>
+            )}
+          </div>
+
+          {gameState.forgedEvidence.length === 0 ? (
+            <div className="py-8 text-center text-xs text-[#45413D] flex flex-col items-center gap-2">
+              <FileWarning className="w-6 h-6 text-[#B49A6A]" />
+              <p>No forged exhibits created yet. Stamp a fabrication above to test bluffs.</p>
+            </div>
+          ) : (
+            <div className="mt-4 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {gameState.forgedEvidence.map((forged) => (
+                <div key={forged.id} className="relative">
+                  <ForgedBadgeVisual forged={forged} />
+                  <div className="mt-2 flex items-center justify-between text-[11px] text-[#45413D] px-1">
+                    <span>
+                      Confidence {forged.forgeryConfidence}% · Used {forged.timesPresented}x
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteForged(forged.id)}
+                      className="inline-flex items-center gap-1 text-[#713B46] hover:underline cursor-pointer"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                      <span>Destroy</span>
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
+    );
+  }
+
+  // Case 001 Original Receipt + Audio Splicing Desk (Preserved 100%)
   const baseDoc = gameState.evidence.find((e) => e.id === selectedDocId)!;
 
-  // Dynamic confidence & risk calculation for Receipt Forgery
   const origTime = selectedDocId === 'ev_receipt' ? '21:14' : '21:40';
   const origDate = 'Oct 18';
   const origPerson = selectedDocId === 'ev_receipt' ? 'A. Vale' : 'Badge #ES-01 (E. Sterling)';
@@ -102,7 +405,6 @@ export const ForgeryDeskView: React.FC<ForgeryDeskViewProps> = ({
     setReceiptSavedBanner(`Forged exhibit stamped and saved to your Interrogation inventory.`);
   };
 
-  // Audio Studio helpers
   const activeSegments = segmentOrder
     .filter((id) => !cutSegments.includes(id))
     .map((id) => AUDIO_SEGMENTS.find((s) => s.id === id)!)

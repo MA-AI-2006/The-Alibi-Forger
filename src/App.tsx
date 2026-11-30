@@ -1,6 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { CONTRADICTIONS, createInitialGameState } from './data/mysteryData';
+import { Award } from 'lucide-react';
+import { ACHIEVEMENTS, CASE_LIBRARY, PLAYABLE_CASES } from './data/caseRegistry';
 import {
   AudioSettings,
   CaseOutcome,
@@ -10,17 +11,23 @@ import {
   InvestigatorProfile,
   JournalTab,
   NavSection,
-  StickyNote,
+  PlayerMetaState,
   SuspectId,
+  TutorialState,
 } from './types/game';
 import {
-  clearSavedGameState,
+  createDefaultTutorialState,
+  getPlayerStorageKey,
   loadAudioSettings,
+  loadCaseState,
   loadInvestigatorProfile,
-  loadSavedGameState,
+  loadPlayerMeta,
+  recordCompletedCase,
+  resetCaseState,
   saveAudioSettings,
-  saveGameState,
+  saveCaseState,
   saveInvestigatorProfile,
+  savePlayerMeta,
 } from './utils/persistence';
 import { MusicMood, soundEngine } from './audio/soundEngine';
 import { OpeningScreen } from './components/OpeningScreen';
@@ -36,22 +43,90 @@ import { TimelineView } from './components/TimelineView';
 import { JournalView } from './components/JournalView';
 import { AccusationModal } from './components/AccusationModal';
 import { CreditsModal, SettingsModal } from './components/SettingsModal';
+import { HelpGuideModal } from './components/HelpGuideModal';
+import { CaseLibraryModal } from './components/CaseLibraryModal';
+import { AchievementsModal } from './components/AchievementsModal';
+import { LocationsView } from './components/LocationsView';
+import { DocumentAuthView } from './components/DocumentAuthView';
+import {
+  ContextualHintBanner,
+  TUTORIAL_STEPS,
+  TutorialOverlay,
+} from './components/TutorialOverlay';
+
+const CONTEXTUAL_HINTS: Record<NavSection, { title: string; message: string } | null> = {
+  case_file: null,
+  locations: {
+    title: 'Scene Exploration',
+    message:
+      'Inspect every room and point of interest closely. Physical traces here frequently unlock sealed exhibits for your Evidence Board.',
+  },
+  document_lab: {
+    title: 'Document Authentication Lab',
+    message:
+      'Test both disputed wills side-by-side across all seven physical criteria—ink, paper, watermarks, wax seals, engraving, dates, and signatures.',
+  },
+  evidence_board: {
+    title: 'Evidence Board',
+    message:
+      'Click any exhibit to inspect details or pull hidden clues. Use "Connect with Red String" to test two exhibits for contradictions.',
+  },
+  suspects: {
+    title: 'Suspect Dossiers',
+    message:
+      'Compare each suspect’s claimed alibi against what you uncovered—then launch an interrogation directly from their dossier.',
+  },
+  interrogation: {
+    title: 'AI Interrogation',
+    message:
+      'Ask open questions in your own words. Watch the Stress meter and use "Attach Evidence" or "Bluff Forgery" to break rehearsed alibis.',
+  },
+  forgery_desk: {
+    title: 'Forgery Desk',
+    message:
+      'Alter timestamps, records, or audio clips to rattle suspects during questioning. Higher edits carry higher Detection Risk.',
+  },
+  timeline: {
+    title: 'Case Timeline',
+    message:
+      'Filter by suspect to spot where their claimed schedule collides with forensic timestamps.',
+  },
+  journal: {
+    title: 'Detective Journal',
+    message:
+      'Your contradictions and uncovered exhibits are archived here automatically alongside your custom working theories.',
+  },
+};
 
 export default function App() {
-  const [savedExists, setSavedExists] = useState<boolean>(() => Boolean(loadSavedGameState()));
-  const [gameState, setGameState] = useState<GameState>(() => {
-    const existing = loadSavedGameState();
-    return existing ? { ...existing, hasStarted: false } : createInitialGameState();
-  });
-  const [audioSettings, setAudioSettings] = useState<AudioSettings>(() => loadAudioSettings());
   const [investigator, setInvestigator] = useState<InvestigatorProfile | null>(() =>
     loadInvestigatorProfile()
   );
+  const playerKey = useMemo(() => getPlayerStorageKey(investigator), [investigator]);
+
+  const [meta, setMeta] = useState<PlayerMetaState>(() => loadPlayerMeta(playerKey));
+  const activeCaseId = meta.activeCaseId || 'case_001';
+  const activeCaseEngine = PLAYABLE_CASES[activeCaseId] || PLAYABLE_CASES.case_001;
+
+  const [savedExists, setSavedExists] = useState<boolean>(() =>
+    Boolean(loadCaseState(playerKey, activeCaseId))
+  );
+  const [gameState, setGameState] = useState<GameState>(() => {
+    const existing = loadCaseState(playerKey, activeCaseId);
+    return existing ? { ...existing, hasStarted: false } : activeCaseEngine.createInitialState();
+  });
+
+  const [audioSettings, setAudioSettings] = useState<AudioSettings>(() => loadAudioSettings());
+  const [inspectedAnyEvidence, setInspectedAnyEvidence] = useState(false);
 
   const [showAuthScreen, setShowAuthScreen] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showCredits, setShowCredits] = useState(false);
   const [showAccusation, setShowAccusation] = useState(false);
+  const [showHelp, setShowHelp] = useState(false);
+  const [showCaseLibrary, setShowCaseLibrary] = useState(false);
+  const [showAchievements, setShowAchievements] = useState(false);
+  const [achievementToast, setAchievementToast] = useState<string | null>(null);
 
   const [interrogationLoading, setInterrogationLoading] = useState(false);
   const [interrogationError, setInterrogationError] = useState<string | null>(null);
@@ -62,6 +137,58 @@ export default function App() {
       | { kind: 'authentic'; item: EvidenceItem }
       | { kind: 'forged'; item: ForgedEvidence };
   } | null>(null);
+
+  // Reload per-player meta & case state when investigator profile switches
+  const switchPlayerStorage = (nextProfile: InvestigatorProfile | null) => {
+    const nextKey = getPlayerStorageKey(nextProfile);
+    const nextMeta = loadPlayerMeta(nextKey);
+    const caseId = nextMeta.activeCaseId || 'case_001';
+    const existing = loadCaseState(nextKey, caseId);
+    const engine = PLAYABLE_CASES[caseId] || PLAYABLE_CASES.case_001;
+    setMeta(nextMeta);
+    setSavedExists(Boolean(existing));
+    setGameState(existing ? { ...existing, hasStarted: false } : engine.createInitialState());
+    setInspectedAnyEvidence(false);
+  };
+
+  const activeTutorial: TutorialState =
+    meta.tutorialByCase[activeCaseId] || createDefaultTutorialState();
+
+  const updateMeta = (updater: (prev: PlayerMetaState) => PlayerMetaState) => {
+    setMeta((prev) => savePlayerMeta(updater(prev)));
+  };
+
+  const updateTutorial = (updater: (prev: TutorialState) => TutorialState) => {
+    updateMeta((prev) => {
+      const current = prev.tutorialByCase[activeCaseId] || createDefaultTutorialState();
+      return {
+        ...prev,
+        tutorialByCase: {
+          ...prev.tutorialByCase,
+          [activeCaseId]: {
+            ...updater(current),
+            lastUpdatedAt: new Date().toISOString(),
+          },
+        },
+      };
+    });
+  };
+
+  const unlockAchievements = (idsToGrant: string[]) => {
+    const freshIds = idsToGrant.filter((id) => !meta.unlockedAchievementIds.includes(id));
+    if (freshIds.length === 0) return;
+    const firstDef = ACHIEVEMENTS.find((a) => a.id === freshIds[0]);
+    if (firstDef) {
+      setAchievementToast(firstDef.title);
+      window.setTimeout(() => setAchievementToast(null), 4200);
+    }
+    updateMeta((prev) => ({
+      ...prev,
+      unlockedAchievementIds: Array.from(
+        new Set([...prev.unlockedAchievementIds, ...freshIds])
+      ),
+    }));
+  };
 
   // Sync audio mood with active workspace
   useEffect(() => {
@@ -91,28 +218,90 @@ export default function App() {
   const commitState = (updater: (prev: GameState) => GameState) => {
     setGameState((prev) => {
       const next = updater(prev);
-      const saved = saveGameState(next);
+      const saved = saveCaseState(playerKey, next);
       setSavedExists(true);
       return saved;
     });
   };
 
-  const handleBeginNew = () => {
-    const fresh = clearSavedGameState();
-    const started: GameState = { ...fresh, hasStarted: true };
-    setGameState(saveGameState(started));
+  // Evaluate achievements whenever key milestones change
+  useEffect(() => {
+    if (!gameState.hasStarted) return;
+    const caseEngine = PLAYABLE_CASES[gameState.caseId] || PLAYABLE_CASES.case_001;
+    const toUnlock: string[] = [];
+    if (gameState.connections.length >= 1) toUnlock.push('ach_first_thread');
+    if (gameState.discoveredContradictionIds.length >= caseEngine.contradictions.length)
+      toUnlock.push('ach_all_contradictions');
+    if (gameState.evidence.every((e) => e.discovered)) toUnlock.push('ach_full_dossier');
+    const hasReceiptForgery = gameState.forgedEvidence.some((f) => f.kind === 'receipt');
+    const hasAudioForgery = gameState.forgedEvidence.some((f) => f.kind === 'audio');
+    if ((hasReceiptForgery && hasAudioForgery) || gameState.forgedEvidence.length >= 2)
+      toUnlock.push('ach_master_forger');
+    if (gameState.forgedEvidence.some((f) => f.timesPresented > 0))
+      toUnlock.push('ach_bluff_presented');
+    if (
+      gameState.caseId === 'case_004' &&
+      (gameState.authenticatedDimensions?.length || 0) >= 7
+    ) {
+      toUnlock.push('ach_doc_authenticator');
+    }
+
+    if (toUnlock.length > 0) {
+      unlockAchievements(toUnlock);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    gameState.caseId,
+    gameState.connections.length,
+    gameState.discoveredContradictionIds.length,
+    gameState.evidence,
+    gameState.forgedEvidence,
+    gameState.authenticatedDimensions,
+    gameState.hasStarted,
+  ]);
+
+  const handleBeginNewCase = (caseId = activeCaseId, forceTutorial = false) => {
+    lastQuestionRef.current = null;
+    setInterrogationError(null);
+    const fresh = resetCaseState(playerKey, caseId);
+    const started: GameState = { ...fresh, caseId, hasStarted: true };
+    const saved = saveCaseState(playerKey, started);
+    setGameState(saved);
     setSavedExists(true);
+    setInspectedAnyEvidence(false);
+    updateMeta((prev) => ({
+      ...prev,
+      activeCaseId: caseId,
+      tutorialByCase: forceTutorial
+        ? {
+            ...prev.tutorialByCase,
+            [caseId]: {
+              status: 'in_progress',
+              currentStepIndex: 0,
+              promptDismissed: true,
+              lastUpdatedAt: new Date().toISOString(),
+            },
+          }
+        : prev.tutorialByCase,
+    }));
     soundEngine.startAfterGesture();
     setAudioSettings((prev) => ({ ...prev, isPlaying: true }));
     soundEngine.playSfx('paper');
   };
 
-  const handleContinue = () => {
-    const existing = loadSavedGameState();
+  const handleContinueCase = (caseId = activeCaseId) => {
+    lastQuestionRef.current = null;
+    setInterrogationError(null);
+    const existing = loadCaseState(playerKey, caseId);
+    const engine = PLAYABLE_CASES[caseId] || PLAYABLE_CASES.case_001;
+    updateMeta((prev) => ({ ...prev, activeCaseId: caseId }));
     if (existing) {
       setGameState({ ...existing, hasStarted: true });
+      setSavedExists(true);
     } else {
-      setGameState((prev) => ({ ...prev, hasStarted: true }));
+      const started = { ...engine.createInitialState(), hasStarted: true };
+      setGameState(saveCaseState(playerKey, started));
+      setSavedExists(true);
     }
     soundEngine.startAfterGesture();
     setAudioSettings((prev) => ({ ...prev, isPlaying: true }));
@@ -156,6 +345,88 @@ export default function App() {
     }));
   };
 
+  const handleInspectHotspot = (hotspotId: string, unlocksEvidenceId?: string) => {
+    const targetEv = unlocksEvidenceId
+      ? gameState.evidence.find((e) => e.id === unlocksEvidenceId && !e.discovered)
+      : undefined;
+    soundEngine.playSfx(targetEv ? 'discovery' : 'paper');
+    commitState((prev) => {
+      const nextInspected = Array.from(
+        new Set([...(prev.inspectedHotspotIds || []), hotspotId])
+      );
+      const unlockedItem = unlocksEvidenceId
+        ? prev.evidence.find((e) => e.id === unlocksEvidenceId && !e.discovered)
+        : undefined;
+
+      return {
+        ...prev,
+        inspectedHotspotIds: nextInspected,
+        evidence: unlockedItem
+          ? prev.evidence.map((e) =>
+              e.id === unlockedItem.id ? { ...e, discovered: true } : e
+            )
+          : prev.evidence,
+        journalEntries: unlockedItem
+          ? [
+              {
+                id: `j_loc_${Date.now()}`,
+                tab: 'important_clues',
+                title: `Scene Recovery: ${unlockedItem.title}`,
+                body: unlockedItem.detailText,
+                createdAt: new Date().toLocaleTimeString([], {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                }),
+                isAutoLogged: true,
+              },
+              ...prev.journalEntries,
+            ]
+          : prev.journalEntries,
+      };
+    });
+  };
+
+  const handleAuthenticateDimension = (dimensionId: string, unlocksEvidenceId?: string) => {
+    const targetEv = unlocksEvidenceId
+      ? gameState.evidence.find((e) => e.id === unlocksEvidenceId && !e.discovered)
+      : undefined;
+    soundEngine.playSfx(targetEv ? 'discovery' : 'click');
+    commitState((prev) => {
+      const nextAuth = Array.from(
+        new Set([...(prev.authenticatedDimensions || []), dimensionId])
+      );
+      const unlockedItem = unlocksEvidenceId
+        ? prev.evidence.find((e) => e.id === unlocksEvidenceId && !e.discovered)
+        : undefined;
+
+      return {
+        ...prev,
+        authenticatedDimensions: nextAuth,
+        evidence: unlockedItem
+          ? prev.evidence.map((e) =>
+              e.id === unlockedItem.id ? { ...e, discovered: true } : e
+            )
+          : prev.evidence,
+        journalEntries: unlockedItem
+          ? [
+              {
+                id: `j_lab_${Date.now()}`,
+                tab: 'important_clues',
+                title: `Document Lab Finding: ${unlockedItem.title}`,
+                body: unlockedItem.detailText,
+                createdAt: new Date().toLocaleTimeString([], {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                }),
+                isAutoLogged: true,
+              },
+              ...prev.journalEntries,
+            ]
+          : prev.journalEntries,
+      };
+    });
+  };
+
   const handleConnectEvidence = (fromId: string, toId: string) => {
     const alreadyConnected = gameState.connections.some(
       (c) =>
@@ -164,7 +435,7 @@ export default function App() {
     );
     if (alreadyConnected) return null;
 
-    const matchedContradiction = CONTRADICTIONS.find(
+    const matchedContradiction = activeCaseEngine.contradictions.find(
       (c) =>
         (c.pair[0] === fromId && c.pair[1] === toId) ||
         (c.pair[1] === fromId && c.pair[0] === toId)
@@ -260,7 +531,6 @@ export default function App() {
     const timestamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     const suspectBefore = gameState.suspects[suspectId];
 
-    // Append detective's message immediately
     const detectiveMsgId = `msg_d_${Date.now()}`;
     commitState((prev) => ({
       ...prev,
@@ -300,6 +570,7 @@ export default function App() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          caseId: gameState.caseId,
           suspectId,
           playerMessage: question,
           stress: suspectBefore.stress,
@@ -443,6 +714,78 @@ export default function App() {
     handleSendQuestion(suspectId, question, attachment);
   };
 
+  const handleSubmitOutcome = (outcome: CaseOutcome) => {
+    soundEngine.playSfx('discovery');
+    commitState((prev) => ({ ...prev, outcome }));
+
+    const nextMeta = recordCompletedCase(meta, activeCaseId, outcome);
+    setMeta(nextMeta);
+
+    const outcomeAchievements: string[] = [];
+    if (outcome.ending === 'perfect_investigation') {
+      if (activeCaseId === 'case_001') outcomeAchievements.push('ach_perfect_case001');
+      if (activeCaseId === 'case_002') outcomeAchievements.push('ach_perfect_case002');
+      if (activeCaseId === 'case_003') outcomeAchievements.push('ach_perfect_case003');
+      if (activeCaseId === 'case_004') outcomeAchievements.push('ach_perfect_case004');
+    }
+    if (outcome.ending === 'dangerous_deception')
+      outcomeAchievements.push('ach_dangerous_deception');
+    if ((nextMeta.completedCases[activeCaseId]?.endingsUnlocked.length || 0) >= 3) {
+      outcomeAchievements.push('ach_multi_endings');
+    }
+    if (outcomeAchievements.length > 0) {
+      // Grant achievements cleanly on the updated meta state
+      const fresh = outcomeAchievements.filter(
+        (id) => !nextMeta.unlockedAchievementIds.includes(id)
+      );
+      if (fresh.length > 0) {
+        const firstDef = ACHIEVEMENTS.find((a) => a.id === fresh[0]);
+        if (firstDef) {
+          setAchievementToast(firstDef.title);
+          window.setTimeout(() => setAchievementToast(null), 4200);
+        }
+        setMeta(
+          savePlayerMeta({
+            ...nextMeta,
+            unlockedAchievementIds: Array.from(
+              new Set([...nextMeta.unlockedAchievementIds, ...fresh])
+            ),
+          })
+        );
+      }
+    }
+
+    if (activeTutorial.status === 'in_progress') {
+      updateTutorial((prev) => ({ ...prev, status: 'completed' }));
+    }
+  };
+
+  const savedCaseMap = useMemo(() => {
+    const map: Record<string, GameState | null> = {};
+    CASE_LIBRARY.forEach((c) => {
+      if (c.status === 'available') {
+        map[c.id] = loadCaseState(playerKey, c.id);
+      } else {
+        map[c.id] = null;
+      }
+    });
+    return map;
+  }, [playerKey, gameState.lastSavedAt, showCaseLibrary]);
+
+  const handleStartOrRestartTutorial = () => {
+    updateTutorial(() => ({
+      status: 'in_progress',
+      currentStepIndex: 0,
+      promptDismissed: true,
+      lastUpdatedAt: new Date().toISOString(),
+    }));
+    if (!gameState.hasStarted) {
+      handleContinueCase(activeCaseId);
+    } else {
+      handleNavigate('case_file');
+    }
+  };
+
   if (showAuthScreen) {
     return (
       <AuthScreen
@@ -450,16 +793,56 @@ export default function App() {
         onSignInDemo={(profile) => {
           setInvestigator(profile);
           saveInvestigatorProfile(profile);
+          switchPlayerStorage(profile);
           setShowAuthScreen(false);
         }}
         onSignOut={() => {
           setInvestigator(null);
           saveInvestigatorProfile(null);
+          switchPlayerStorage(null);
         }}
         onBack={() => setShowAuthScreen(false)}
       />
     );
   }
+
+  const sharedModals = (
+    <>
+      <HelpGuideModal
+        isOpen={showHelp}
+        tutorial={activeTutorial}
+        onClose={() => setShowHelp(false)}
+        onStartOrRestartTutorial={handleStartOrRestartTutorial}
+      />
+      <CaseLibraryModal
+        isOpen={showCaseLibrary}
+        meta={meta}
+        savedCaseStates={savedCaseMap}
+        onClose={() => setShowCaseLibrary(false)}
+        onContinueCase={(id) => handleContinueCase(id)}
+        onStartNewCase={(id) => handleBeginNewCase(id)}
+        onReplayCase={(id) => handleBeginNewCase(id)}
+      />
+      <AchievementsModal
+        isOpen={showAchievements}
+        meta={meta}
+        onClose={() => setShowAchievements(false)}
+      />
+      <SettingsModal
+        isOpen={showSettings}
+        audioSettings={audioSettings}
+        investigator={investigator}
+        tutorial={activeTutorial}
+        onUpdateAudio={setAudioSettings}
+        onOpenAuth={() => setShowAuthScreen(true)}
+        onOpenHelp={() => setShowHelp(true)}
+        onRestartTutorial={handleStartOrRestartTutorial}
+        onResetCase={() => handleBeginNewCase(activeCaseId)}
+        onClose={() => setShowSettings(false)}
+      />
+      <CreditsModal isOpen={showCredits} onClose={() => setShowCredits(false)} />
+    </>
+  );
 
   if (!gameState.hasStarted) {
     return (
@@ -468,23 +851,37 @@ export default function App() {
           hasSavedGame={savedExists}
           savedChapter={gameState.currentChapter}
           savedEvidenceCount={gameState.evidence.filter((e) => e.discovered).length}
+          savedContradictionsCount={gameState.discoveredContradictionIds.length}
+          activeCaseId={activeCaseId}
+          activeCaseTitle={activeCaseEngine.summary.title}
+          activeCaseNumber={activeCaseEngine.summary.caseNumber}
+          activeCaseLocation={`${activeCaseEngine.summary.location} · ${activeCaseEngine.summary.dateLabel}`}
+          activeCaseSynopsis={activeCaseEngine.summary.synopsis}
+          activeCaseCoverImage={activeCaseEngine.summary.coverImage}
+          activeCaseRetainer={activeCaseEngine.retainerLabel}
+          activeCaseSuspectCount={activeCaseEngine.summary.suspectCount}
+          totalContradictions={activeCaseEngine.contradictions.length}
+          completedRecord={meta.completedCases[activeCaseId]}
+          tutorial={activeTutorial}
+          unlockedAchievementsCount={meta.unlockedAchievementIds.length}
           investigator={investigator}
-          onBeginNew={handleBeginNew}
-          onContinue={handleContinue}
+          onBeginNew={() => handleBeginNewCase(activeCaseId)}
+          onContinue={() => handleContinueCase(activeCaseId)}
+          onOpenCaseFiles={() => setShowCaseLibrary(true)}
+          onOpenHelp={() => setShowHelp(true)}
+          onOpenAchievements={() => setShowAchievements(true)}
           onOpenAuth={() => setShowAuthScreen(true)}
           onOpenSettings={() => setShowSettings(true)}
           onOpenCredits={() => setShowCredits(true)}
+          onRestartTutorialAndPlay={() => {
+            if (activeTutorial.status === 'in_progress') {
+              handleContinueCase(activeCaseId);
+            } else {
+              handleStartOrRestartTutorial();
+            }
+          }}
         />
-        <SettingsModal
-          isOpen={showSettings}
-          audioSettings={audioSettings}
-          investigator={investigator}
-          onUpdateAudio={setAudioSettings}
-          onOpenAuth={() => setShowAuthScreen(true)}
-          onResetCase={handleBeginNew}
-          onClose={() => setShowSettings(false)}
-        />
-        <CreditsModal isOpen={showCredits} onClose={() => setShowCredits(false)} />
+        {sharedModals}
       </>
     );
   }
@@ -493,19 +890,30 @@ export default function App() {
   const contradictionsCount = gameState.discoveredContradictionIds.length;
   const canAccuse = discoveredCount >= 6 || contradictionsCount >= 1;
 
+  const activeHint = CONTEXTUAL_HINTS[gameState.activeSection];
+  const hintKey = `${activeCaseId}_${gameState.activeSection}`;
+  const showContextualHint =
+    Boolean(activeHint) &&
+    activeTutorial.status !== 'in_progress' &&
+    !meta.seenHints.includes(hintKey);
+
   return (
     <div className="min-h-screen flex flex-col bg-[#F3EBDD] text-[#302622]">
       <TopBar
+        caseTitleLine={`${activeCaseEngine.summary.caseNumber} — ${activeCaseEngine.summary.title.toUpperCase()}`}
         chapter={gameState.currentChapter}
         discoveredCount={discoveredCount}
         totalEvidence={gameState.evidence.length}
         contradictionsCount={contradictionsCount}
+        totalContradictions={activeCaseEngine.contradictions.length}
         audioSettings={audioSettings}
         lastSavedAt={gameState.lastSavedAt}
         canAccuse={canAccuse}
         hasOutcome={Boolean(gameState.outcome)}
         onUpdateAudio={setAudioSettings}
         onToggleAudioPlay={handleToggleAudioPlay}
+        onOpenHelp={() => setShowHelp(true)}
+        onOpenCaseFiles={() => setShowCaseLibrary(true)}
         onOpenSettings={() => setShowSettings(true)}
         onOpenAccusation={() => setShowAccusation(true)}
         onReturnToTitle={() =>
@@ -515,6 +923,7 @@ export default function App() {
 
       <div className="flex-1 flex flex-col lg:flex-row min-h-0">
         <FolderNav
+          caseId={gameState.caseId}
           activeSection={gameState.activeSection}
           onSelect={handleNavigate}
           forgedCount={gameState.forgedEvidence.length}
@@ -525,6 +934,20 @@ export default function App() {
 
         <main className="flex-1 overflow-y-auto paper-grain p-4 sm:p-6 md:p-8 lg:p-10">
           <div className="mx-auto max-w-6xl">
+            {showContextualHint && activeHint && (
+              <ContextualHintBanner
+                hintKey={hintKey}
+                title={activeHint.title}
+                message={activeHint.message}
+                onDismiss={(key) =>
+                  updateMeta((prev) => ({
+                    ...prev,
+                    seenHints: Array.from(new Set([...prev.seenHints, key])),
+                  }))
+                }
+              />
+            )}
+
             <AnimatePresence mode="wait">
               <motion.div
                 key={gameState.activeSection}
@@ -579,6 +1002,22 @@ export default function App() {
                   />
                 )}
 
+                {gameState.activeSection === 'locations' && (
+                  <LocationsView
+                    gameState={gameState}
+                    onInspectHotspot={handleInspectHotspot}
+                    onNavigate={handleNavigate}
+                  />
+                )}
+
+                {gameState.activeSection === 'document_lab' && (
+                  <DocumentAuthView
+                    gameState={gameState}
+                    onAuthenticateDimension={handleAuthenticateDimension}
+                    onNavigate={handleNavigate}
+                  />
+                )}
+
                 {gameState.activeSection === 'evidence_board' && (
                   <EvidenceBoardView
                     gameState={gameState}
@@ -617,6 +1056,7 @@ export default function App() {
                       }))
                     }
                     onUnlockEvidence={handleUnlockEvidence}
+                    onInspectEvidence={() => setInspectedAnyEvidence(true)}
                     onNavigate={handleNavigate}
                   />
                 )}
@@ -714,28 +1154,82 @@ export default function App() {
         </main>
       </div>
 
+      {/* Interactive First-Time Tutorial */}
+      <TutorialOverlay
+        tutorial={activeTutorial}
+        gameState={gameState}
+        inspectedAnyEvidence={inspectedAnyEvidence}
+        onStartTutorial={() =>
+          updateTutorial(() => ({
+            status: 'in_progress',
+            currentStepIndex: 0,
+            promptDismissed: true,
+            lastUpdatedAt: new Date().toISOString(),
+          }))
+        }
+        onSkipTutorial={() =>
+          updateTutorial((prev) => ({
+            ...prev,
+            status: 'skipped',
+            promptDismissed: true,
+          }))
+        }
+        onAdvanceStep={() =>
+          updateTutorial((prev) => {
+            const nextIdx = prev.currentStepIndex + 1;
+            if (nextIdx >= TUTORIAL_STEPS.length) {
+              return { ...prev, status: 'completed', promptDismissed: true };
+            }
+            return { ...prev, currentStepIndex: nextIdx };
+          })
+        }
+        onCompleteTutorial={() => {
+          soundEngine.playSfx('discovery');
+          updateTutorial((prev) => ({
+            ...prev,
+            status: 'completed',
+            promptDismissed: true,
+          }));
+        }}
+        onRestartTutorial={() => {
+          handleNavigate('case_file');
+          updateTutorial(() => ({
+            status: 'in_progress',
+            currentStepIndex: 0,
+            promptDismissed: true,
+            lastUpdatedAt: new Date().toISOString(),
+          }));
+        }}
+        onNavigate={handleNavigate}
+        onOpenHelp={() => setShowHelp(true)}
+      />
+
+      {/* Subtle Achievement Unlocked Toast */}
+      {achievementToast && (
+        <motion.div
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="fixed bottom-4 left-4 z-50 bg-[#302622] text-[#FAF6ED] border border-[#B49A6A] px-4 py-3 paper-shadow flex items-center gap-3 text-xs"
+        >
+          <Award className="w-4 h-4 text-[#B49A6A] shrink-0" />
+          <div>
+            <p className="font-mono text-[10px] uppercase tracking-wider text-[#B49A6A]">
+              Commendation Unlocked
+            </p>
+            <p className="font-serif text-sm font-semibold">{achievementToast}</p>
+          </div>
+        </motion.div>
+      )}
+
       <AccusationModal
         isOpen={showAccusation}
         gameState={gameState}
-        onSubmitOutcome={(outcome) => {
-          soundEngine.playSfx('discovery');
-          commitState((prev) => ({ ...prev, outcome }));
-        }}
-        onResetCase={handleBeginNew}
+        onSubmitOutcome={handleSubmitOutcome}
+        onResetCase={() => handleBeginNewCase(activeCaseId)}
         onClose={() => setShowAccusation(false)}
       />
 
-      <SettingsModal
-        isOpen={showSettings}
-        audioSettings={audioSettings}
-        investigator={investigator}
-        onUpdateAudio={setAudioSettings}
-        onOpenAuth={() => setShowAuthScreen(true)}
-        onResetCase={handleBeginNew}
-        onClose={() => setShowSettings(false)}
-      />
-
-      <CreditsModal isOpen={showCredits} onClose={() => setShowCredits(false)} />
+      {sharedModals}
     </div>
   );
 }

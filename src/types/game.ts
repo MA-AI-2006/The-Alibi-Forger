@@ -1,5 +1,7 @@
 export type NavSection =
   | 'case_file'
+  | 'locations'
+  | 'document_lab'
   | 'evidence_board'
   | 'suspects'
   | 'interrogation'
@@ -7,7 +9,7 @@ export type NavSection =
   | 'timeline'
   | 'journal';
 
-export type SuspectId = 'vivienne' | 'adrian' | 'celeste' | 'elias' | 'isabelle';
+export type SuspectId = string;
 
 export type EvidenceCategory =
   | 'photograph'
@@ -38,7 +40,7 @@ export interface EvidenceItem {
 export interface ForgedEvidence {
   id: string;
   baseEvidenceId: string;
-  kind: 'receipt' | 'audio';
+  kind: 'receipt' | 'audio' | 'document';
   title: string;
   code: string;
   createdAt: string;
@@ -149,6 +151,7 @@ export type EndingType =
   | 'perfect_investigation'
   | 'incomplete_victory'
   | 'dangerous_deception'
+  | 'partial_truth'
   | 'wrongful_accusation'
   | 'unsolved_case';
 
@@ -161,6 +164,7 @@ export interface CaseOutcome {
   accusedSuspectId: SuspectId | null;
   motiveChosen: string;
   methodChosen: string;
+  genuineWillChosen?: string;
   evidenceUsedIds: string[];
   usedForgery: boolean;
   summary: string;
@@ -195,8 +199,54 @@ export interface AudioSegment {
   freqBase: number;
 }
 
+export interface LocationHotspot {
+  id: string;
+  label: string;
+  detail: string;
+  clueNote?: string;
+  unlocksEvidenceId?: string;
+}
+
+export interface LocationDef {
+  id: string;
+  name: string;
+  code: string;
+  subtitle: string;
+  atmosphere: string;
+  lightingMood: string;
+  hotspots: LocationHotspot[];
+}
+
+export interface DocumentAuthDimension {
+  id: string;
+  label: string;
+  subtitle: string;
+  willALabel: string;
+  willAFinding: string;
+  willBLabel: string;
+  willBFinding: string;
+  verdictSummary: string;
+  anomalyDetected: boolean;
+  unlocksEvidenceId?: string;
+  requiresEvidenceId?: string;
+}
+
+export interface CaseForgeryTemplate {
+  evidenceId: string;
+  categoryLabel: string;
+  defaultTime: string;
+  defaultDate: string;
+  defaultSubject: string;
+  origTime: string;
+  origDate: string;
+  origSubject: string;
+  formatLine: (date: string, time: string, subject: string, detailNote?: string) => string;
+  defaultDetailNote?: string;
+}
+
 export interface GameState {
   version: number;
+  caseId: string;
   hasStarted: boolean;
   currentChapter: string;
   activeSection: NavSection;
@@ -210,6 +260,65 @@ export interface GameState {
   journalEntries: JournalEntry[];
   customTheoryText: string;
   customQuestionsText: string;
+  inspectedHotspotIds?: string[];
+  authenticatedDimensions?: string[];
   outcome: CaseOutcome | null;
   lastSavedAt: string;
+}
+
+export type CaseAvailabilityStatus =
+  | 'available'
+  | 'coming_soon'
+  | 'locked';
+
+export interface CaseSummary {
+  id: string;
+  caseNumber: string;
+  title: string;
+  subtitle: string;
+  location: string;
+  dateLabel: string;
+  synopsis: string;
+  difficulty: 'Standard' | 'Complex' | 'Master';
+  estimatedPlaytime: string;
+  suspectCount: number;
+  status: CaseAvailabilityStatus;
+  coverImage?: string;
+  coverVariant: 'etoile' | 'express' | 'conservatory' | 'vault';
+  objectives: string[];
+}
+
+export type TutorialStatus = 'not_started' | 'in_progress' | 'completed' | 'skipped';
+
+export interface TutorialState {
+  status: TutorialStatus;
+  currentStepIndex: number;
+  promptDismissed: boolean;
+  lastUpdatedAt: string;
+}
+
+export interface CompletedCaseRecord {
+  caseId: string;
+  bestScore: number;
+  bestRating: string;
+  endingsUnlocked: EndingType[];
+  completionsCount: number;
+  lastOutcome: CaseOutcome;
+  lastCompletedAt: string;
+}
+
+export interface AchievementDefinition {
+  id: string;
+  title: string;
+  description: string;
+  category: string;
+}
+
+export interface PlayerMetaState {
+  playerKey: string;
+  activeCaseId: string;
+  tutorialByCase: Record<string, TutorialState>;
+  completedCases: Record<string, CompletedCaseRecord>;
+  unlockedAchievementIds: string[];
+  seenHints: string[];
 }

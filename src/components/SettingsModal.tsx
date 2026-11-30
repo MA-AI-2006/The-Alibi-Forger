@@ -1,13 +1,16 @@
 import React, { useState } from 'react';
-import { RotateCcw, UserCheck, X } from 'lucide-react';
-import { AudioSettings, InvestigatorProfile } from '../types/game';
+import { BookOpen, Compass, RotateCcw, UserCheck, X } from 'lucide-react';
+import { AudioSettings, InvestigatorProfile, TutorialState } from '../types/game';
 
 interface SettingsModalProps {
   isOpen: boolean;
   audioSettings: AudioSettings;
   investigator: InvestigatorProfile | null;
+  tutorial?: TutorialState;
   onUpdateAudio: (next: AudioSettings) => void;
   onOpenAuth: () => void;
+  onOpenHelp?: () => void;
+  onRestartTutorial?: () => void;
   onResetCase: () => void;
   onClose: () => void;
 }
@@ -16,8 +19,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   isOpen,
   audioSettings,
   investigator,
+  tutorial,
   onUpdateAudio,
   onOpenAuth,
+  onOpenHelp,
+  onRestartTutorial,
   onResetCase,
   onClose,
 }) => {
@@ -25,9 +31,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   if (!isOpen) return null;
 
+  const tutorialStatusText =
+    tutorial?.status === 'completed'
+      ? 'Completed'
+      : tutorial?.status === 'in_progress'
+        ? `In Progress (Step ${(tutorial.currentStepIndex || 0) + 1}/9)`
+        : tutorial?.status === 'skipped'
+          ? 'Skipped'
+          : 'Not Started';
+
   return (
     <div className="fixed inset-0 z-50 bg-[#1D1613]/70 flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-[#FAF6ED] border border-[#302622]/25 p-6 paper-shadow text-[#302622]">
+      <div className="w-full max-w-md bg-[#FAF6ED] border border-[#302622]/25 p-6 paper-shadow text-[#302622] max-h-[90vh] overflow-y-auto">
         <div className="flex items-center justify-between border-b border-[#302622]/15 pb-3">
           <h2 className="font-serif text-xl font-semibold">Investigation Settings</h2>
           <button
@@ -95,6 +110,51 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
           </div>
 
+          {/* Tutorial & Handbook */}
+          <div className="pt-4 border-t border-[#302622]/15">
+            <p className="text-xs font-mono uppercase tracking-wider text-[#713B46] mb-2">
+              Tutorial & Handbook
+            </p>
+            <div className="flex items-center justify-between text-xs mb-2.5">
+              <span>Tutorial Status</span>
+              <span className="font-mono text-[#713B46]">{tutorialStatusText}</span>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {onRestartTutorial && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onRestartTutorial();
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-[#302622]/20 bg-[#F3EBDD] text-xs font-medium hover:border-[#713B46] cursor-pointer"
+                >
+                  <Compass className="w-3.5 h-3.5 text-[#713B46]" />
+                  <span>
+                    {tutorial?.status === 'in_progress'
+                      ? 'Continue Tutorial'
+                      : tutorial?.status === 'completed'
+                        ? 'Restart Tutorial'
+                        : 'Start Tutorial'}
+                  </span>
+                </button>
+              )}
+              {onOpenHelp && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenHelp();
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-[#302622]/20 bg-[#FAF6ED] text-xs font-medium hover:border-[#713B46] cursor-pointer"
+                >
+                  <BookOpen className="w-3.5 h-3.5 text-[#713B46]" />
+                  <span>How to Play</span>
+                </button>
+              )}
+            </div>
+          </div>
+
           {/* Profile */}
           <div className="pt-4 border-t border-[#302622]/15">
             <p className="text-xs font-mono uppercase tracking-wider text-[#713B46] mb-2">
@@ -128,12 +188,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 className="inline-flex items-center gap-2 px-4 py-2 border border-[#713B46]/40 text-xs font-medium text-[#713B46] hover:bg-[#713B46]/10 transition-colors cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
-                <span>Reset Case File</span>
+                <span>Reset Active Case Progress</span>
               </button>
             ) : (
               <div className="p-3 bg-[#C99D9B]/20 border border-[#713B46]/35 space-y-2">
                 <p className="text-xs text-[#302622]">
-                  Erase all transcripts, forged items, red-string links, and journal notes?
+                  Reset active transcripts, forged items, red-string links, and notes for this case?
+                  Completed endings and achievements stay archived.
                 </p>
                 <div className="flex items-center gap-2">
                   <button

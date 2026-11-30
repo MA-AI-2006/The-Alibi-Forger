@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
-import { CONTRADICTIONS } from '../data/mysteryData';
+import { PLAYABLE_CASES } from '../data/caseRegistry';
 import { GameState, JournalTab } from '../types/game';
 
 interface JournalViewProps {
@@ -43,9 +43,10 @@ export const JournalView: React.FC<JournalViewProps> = ({
     setNoteBody('');
   };
 
+  const engine = PLAYABLE_CASES[gameState.caseId] || PLAYABLE_CASES.case_001;
   const tabEntries = gameState.journalEntries.filter((j) => j.tab === activeTab);
   const importantClues = gameState.evidence.filter((e) => e.discovered && e.isImportant);
-  const exposedContradictions = CONTRADICTIONS.filter((c) =>
+  const exposedContradictions = engine.contradictions.filter((c) =>
     gameState.discoveredContradictionIds.includes(c.id)
   );
 
@@ -147,7 +148,7 @@ export const JournalView: React.FC<JournalViewProps> = ({
         {activeTab === 'contradictions' && (
           <div className="space-y-3">
             <h2 className="font-serif text-xl font-semibold text-[#302622]">
-              Exposed Contradictions ({exposedContradictions.length}/5)
+              Exposed Contradictions ({exposedContradictions.length}/{engine.contradictions.length})
             </h2>
             {exposedContradictions.length === 0 ? (
               <p className="text-xs text-[#45413D]">
